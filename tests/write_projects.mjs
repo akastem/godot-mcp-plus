@@ -70,7 +70,7 @@ tile_set = SubResource("tiles")
  // Give asynchronous resource imports time to finish before closing the editor.
  engine('import','--editor','--max-fps','60','--quit-after','150','res://qa_editor.tscn');
  const client=new Client({name:'studio-write-test',version:'1'},{capabilities:{}});
- await client.connect(new StdioClientTransport({command:process.execPath,args:[resolve('build/index.js')],env:{...process.env},stderr:'pipe'}));
+ await client.connect(new StdioClientTransport({command:process.execPath,args:[resolve('build/index.js')],env:{...process.env},stderr:'ignore'}));
  async function call(key,args={}){
     const row=catalog.byKey.get(key);
     const tool=row?.tool.name??key;

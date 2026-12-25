@@ -118,8 +118,19 @@ export function installWorkbench(dir,patch) {
     '\tif OS.has_feature("editor") and not OS.get_environment("GODOT_LIVE_PROOF").is_empty() and not OS.get_cmdline_user_args().has("--no-mcp"):',
     '\t\tvar hook = preload("res://addons/godot_mcp/pro/mcp_game_inspector_service.gd").new()',
     '\t\tadd_child(hook)',
+    '\t\tif OS.get_environment("GODOT_MCP_FROZEN") == "1":',
+    '\t\t\tset_meta("mcp_frozen", true)',
+    '\t\t\tget_tree().paused = true',
     'func _ready() -> void:'].join('\n'));
   patch(runtime,'if not OS.has_feature("editor") or ', 'if OS.has_environment("GODOT_MCP_HEADLESS_CHILD") or OS.has_environment("GODOT_MCP_REPRO") or not OS.has_feature("editor") or ');
+  fs.copyFileSync(join(here,'scripts/step.gd'),join(dir,'runtime/step.gd'));
+  patch(runtime,'if tool_name == "studio":',[
+    'if tool_name == "step_frames" and (has_meta("mcp_frozen") or args.has("until") or args.has("freeze") or args.has("sequence")):',
+    '\t\t\t\tvar step = preload("res://addons/godot_mcp/runtime/step.gd").new()',
+    '\t\t\t\tvar stepped: Dictionary = await step.run(self,args)',
+    '\t\t\t\t_send_async_result(rid, not stepped.has("error"), stepped)',
+    '\t\t\t\treturn',
+    '\t\t\tif tool_name == "studio":'].join('\n'));
   patch(runtime,'if tool_name == "studio":',[
     'if tool_name == "watch":',
     '\t\t\t\tvar watch = preload("res://addons/godot_mcp/pro/watch.gd").new()',

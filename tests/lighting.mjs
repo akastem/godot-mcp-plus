@@ -18,7 +18,7 @@ const gd=join(root,'hall.gd');
 fs.writeFileSync(gd,'@tool\n'+fs.readFileSync(gd,'utf8')+'\nfunc _process(_delta):\n\tif Engine.is_editor_hint() and FileAccess.file_exists("res://.godot/end-test"):\n\t\tget_tree().quit()\n');
 fs.writeFileSync(join(root,'fixture.tscn'),'[gd_scene format=3]\n[sub_resource type="BoxMesh" id="1"]\n[node name="Sandbox" type="Node3D"]\n[node name="Plate" type="MeshInstance3D" parent="."]\nmesh = SubResource("1")\n');
 const client=new Client({name:'lighting-test',version:'1'},{capabilities:{}});
-const transport=new StdioClientTransport({command:process.execPath,args:[join(tests,'../build/index.js')],env:{...process.env},stderr:'pipe'});
+const transport=new StdioClientTransport({command:process.execPath,args:[join(tests,'../build/index.js')],env:{...process.env},stderr:'ignore'});
 const history=[];
 await client.connect(transport);
 const call=async(name,args={},fail=false)=>{

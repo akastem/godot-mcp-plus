@@ -18,7 +18,7 @@ fs.appendFileSync(file('project.godot'),'\n[editor_plugins]\nenabled=PackedStrin
 save('pixel.svg','<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>');
 const client=new Client({name:'studio-cli',version:'1'},{capabilities:{}});
 const history=[];
-await client.connect(new StdioClientTransport({command:process.execPath,args:[resolve('build/index.js')],env:{...process.env},stderr:'pipe'}));
+await client.connect(new StdioClientTransport({command:process.execPath,args:[resolve('build/index.js')],env:{...process.env},stderr:'ignore'}));
 async function call(name,args={}){
  const r=await client.callTool({name,arguments:args});
  const output=r.content.map(x=>x.text).join(' ');

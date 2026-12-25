@@ -20,7 +20,7 @@ assert.equal(expected.size,323);
 let previous;
 for(let session=1;session<=2;session++){
  const client=new Client({name:'codex-studio-reconnect',version:'1'},{capabilities:{}});
- const transport=new StdioClientTransport({command,args,env:{...process.env,...env},cwd:cwd??undefined,stderr:'pipe'});
+ const transport=new StdioClientTransport({command,args,env:{...process.env,...env},cwd:cwd??undefined,stderr:'ignore'});
  await client.connect(transport);
  try{
    async function groups(params={}){

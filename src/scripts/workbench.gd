@@ -13,7 +13,7 @@ var expected := ""
 
 func setup(owner_plugin: EditorPlugin) -> void:
 	plugin = owner_plugin
-	for family in ["scene", "resource", "reference", "checkpoint", "editor", "batch", "animation_tree", "class_reference", "gdscript_lint", "smoke", "repro"]:
+	for family in ["scene", "resource", "reference", "checkpoint", "editor", "batch", "animation_tree", "class_reference", "gdscript_lint", "smoke", "repro", "csharp"]:
 		var handler: Node = load("res://addons/godot_mcp/pro/commands/%s_commands.gd" % family).new()
 		handler.editor_plugin = plugin
 		add_child(handler)
@@ -99,7 +99,7 @@ func dispatch(method: String, args: Dictionary, execute: Callable) -> Dictionary
 		if not front or not front.has_node(rel):
 			return {"ok":true,"matched":false,"runtime_only_or_other_scene":true,"scene":path,"node_path":str(rel),"position":args.get("position")}
 	if key == "lint_gdscript":
-		args["lsp_port"] = int(OS.get_environment("GODOT_MCP_LSP_PORT"))
+		args["lsp_port"] = preload("res://addons/godot_mcp/attach.gd").ports().lsp
 	var effect := Effects.of(key, args)
 	var write: bool = effect != Effects.READ and not args.get("dry_run",false)
 	if not extra and not saving:
@@ -159,7 +159,12 @@ func dispatch(method: String, args: Dictionary, execute: Callable) -> Dictionary
 			data.passed = data.ok
 		data.ok = true
 		return data
+	# The game inherits the variable, so it is frozen before its first frame.
+	if key == "run_scene":
+		OS.set_environment("GODOT_MCP_FROZEN","1" if args.get("frozen",false) else "")
 	var result: Dictionary = await execute.call(key,args)
+	if key == "run_scene":
+		OS.set_environment("GODOT_MCP_FROZEN","")
 	if write:
 		history.after(ticket,{"result":result} if result.get("ok",false) else result)
 	if result.get("ok",false) and (key == "open_in_godot" or result.get("live_editor_scene",false)):

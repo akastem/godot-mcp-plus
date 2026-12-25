@@ -6,9 +6,9 @@
 
 ## Bridge
 
-existing — исходный адаптер, added — новая команда, renamed — уточнено имя, merged — форма вызова объединена. Для dual показаны оба обработчика. В столбце действия приведены описания канонических команд Studio. Для встроенных инструментов указаны точки объявления или диспетчеризации.
+existing — исходный адаптер, added — новая команда, renamed — уточнено имя, merged — форма вызова объединена. Для dual показаны оба обработчика. В столбце действия приведены описания команд сервера. Для встроенных инструментов указаны точки объявления или диспетчеризации.
 
-| Bridge | Studio | Решение | Группа | Канал | Исходник | Параметры Bridge | Действие |
+| Bridge | Команда | Решение | Группа | Канал | Исходник | Параметры Bridge | Действие |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | list_dir | live_list_dir | added | core | editor | node_modules/godot-mcp-bridge/bundled-addon/godot_mcp/tools/file_tools.gd#L36 | root, include_hidden | List files and folders under a Godot project path (e.g., res://) |
 | read_file | live_read_file | added | core | editor | node_modules/godot-mcp-bridge/bundled-addon/godot_mcp/tools/file_tools.gd#L119 | path, start_line, max_bytes, end_line | Read a text file from the Godot project, optionally a specific line range |
@@ -237,14 +237,14 @@ existing — исходный адаптер, added — новая команд�
 | run_scene_assertions | live_run_scene_assertions | added | testing | editor | node_modules/godot-mcp-bridge/bundled-addon/godot_mcp/tools/testing_tools.gd#L222 | scene_path, assertions | Run a batch of live_run_scene_assertions checks against one scene in a single call and get a pass/fail report |
 | validate_scene_integrity | live_validate_scene_integrity | added | testing | editor | node_modules/godot-mcp-bridge/bundled-addon/godot_mcp/tools/testing_tools.gd#L272 | scene_path, use_live_tree | Scan a saved scene for nodes left with an empty required resource slot (e.g |
 | validate_meshes | live_validate_meshes | added | testing | editor | node_modules/godot-mcp-bridge/bundled-addon/godot_mcp/tools/testing_tools.gd#L304 | paths | Sweep mesh resources for empty/degenerate geometry: a mesh with zero surfaces, a surface with zero vertices, or a file that fails to load |
-| run_gut_tests | live_run_gut_tests | added | testing | editor | node_modules/godot-mcp-bridge/bundled-addon/godot_mcp/tools/testing_tools.gd#L24 | test_dir, include_subdirs, async | Run the project's GUT (Godot Unit Test) suite in a headless Godot process and return structured results: scripts, total, passed, failed, all_passed, plus a log tail |
+| run_gut_tests | live_run_gut_tests | added | testing | editor | node_modules/godot-mcp-bridge/bundled-addon/godot_mcp/tools/testing_tools.gd#L24 | test_dir, include_subdirs, async | Run the GUT or gdUnit4 tests of the project in a separate headless Godot |
 | get_gut_status | live_get_gut_status | added | testing | editor | node_modules/godot-mcp-bridge/bundled-addon/godot_mcp/tools/testing_tools.gd#L84 | job_id | Poll an async GUT run started by live_run_gut_tests({async:true}) |
 | generate_2d_asset | live_render_svg_asset | renamed | utility | editor | node_modules/godot-mcp-bridge/bundled-addon/godot_mcp/tools/asset_tools.gd#L33 | svg_code, filename, save_path, width, height, scale | Render supplied SVG markup to a project PNG with Godot. |
 | map_project | live_map_project | added | utility | map | node_modules/godot-mcp-bridge/bundled-addon/godot_mcp/tools/visualizer_tools.gd#L17 | root, include_addons, include_map | Build an interactive project map with a session-local URL |
 
 ## Остальные операции
 
-| Studio | Группа | Исходник | Действие |
+| Команда | Группа | Исходник | Действие |
 | --- | --- | --- | --- |
 | launch_editor | standalone | src/index.ts#L970 | Standalone Godot process (outside live editor). Launch Godot editor for a specific project |
 | run_project | standalone | src/index.ts#L1049 | Standalone Godot process (outside live editor). Run the Godot project and capture output |
@@ -260,9 +260,9 @@ existing — исходный адаптер, added — новая команд�
 | save_scene | standalone | src/index.ts#L1862 | Standalone Godot process (outside live editor). Save changes to a scene file |
 | get_uid | standalone | src/index.ts#L1961 | Standalone Godot process (outside live editor). Get the UID for a specific file in a Godot project (for Godot 4.4+) |
 | update_project_uids | standalone | src/index.ts#L2070 | Standalone Godot process (outside live editor). Update UID references in a Godot project by resaving resources (for Godot 4.4+) |
-| catalog_groups | catalog | src/catalog.js#L175 | List groups, enable or disable groups for this session. Use all to select every group or reset for the original surface. |
-| catalog_find | catalog | src/catalog.js#L176 | Search all commands, including hidden ones, by words from the name, purpose or group. An exact name or up to three matches come with the input schema. |
-| catalog_call | catalog | src/catalog.js#L177 | Run any command found by catalog_find, published or not. args follow its input schema |
+| catalog_groups | catalog | src/catalog.js#L192 | List groups, enable or disable groups for this session. Use all to select every group or reset for the original surface. |
+| catalog_find | catalog | src/catalog.js#L193 | Search all commands, including hidden ones, by words from the name, purpose or group. An exact name or up to three matches come with the input schema. |
+| catalog_call | catalog | src/catalog.js#L194 | Run any command found by catalog_find, published or not. args follow its input schema |
 | live_pixel_inspect | studio | src/studio.js#L26 | Read display color and intersect mesh triangles behind a screen pixel. Ignores alpha, vertex deformation, UI and particles. |
 | live_render_debug | studio | src/studio.js#L27 | Capture a diagnostic viewport. Reflections is a probe cluster view, ssr_delta isolates screen reflections by comparison. |
 | live_z_fighting_scan | studio | src/studio.js#L28 | Sample coincident, nearly parallel triangle hits in screen region. Use paths to restrict mesh geometry. |
@@ -346,4 +346,4 @@ existing — исходный адаптер, added — новая команд�
 | live_repro_list | testing | vendor/pro/commands/repro_commands.gd#L50 | List persistent bug recordings in this project. |
 | live_run_smoke_test | testing | vendor/pro/commands/smoke_commands.gd#L29 | Explore UI, scenes and gameplay with seeded input and isolated saves. Only on disposable offline projects |
 | live_watch | testing | src/scripts/watch.gd#L17 | Sample properties and capture signal arguments together by frame. Subscribes before click or sequence |
-| live_project_audit | analysis | src/services.js#L75 | Aggregate dependencies, signal flow, missing files, unused assets and optional scene integrity. |
+| live_project_audit | analysis | src/services.js#L77 | Aggregate dependencies, signal flow, missing files, unused assets and optional scene integrity. |

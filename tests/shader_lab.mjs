@@ -15,7 +15,7 @@ fs.cpSync(join(tests,'fixture'),root,{recursive:true});
 const scene='res://lab.tscn';
 const client=new Client({name:'shader-lab-test',version:'1'},{capabilities:{}});
 const history=[];
-await client.connect(new StdioClientTransport({command:process.execPath,args:[join(tests,'../build/index.js')],env:{...process.env,HOME:root,USERPROFILE:root},stderr:'pipe'}));
+await client.connect(new StdioClientTransport({command:process.execPath,args:[join(tests,'../build/index.js')],env:{...process.env,HOME:root,USERPROFILE:root},stderr:'ignore'}));
 async function call(tool,args={},fail=false) {
   const r=await client.callTool({name:'live_shader_'+tool,arguments:args});
   const raw=r.content[0].text;

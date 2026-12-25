@@ -66,6 +66,7 @@ const notes={
   restart_editor:'Restart the managed Godot editor and disconnect briefly. Poll live_status for reconnection.',
   node_property_defaults:'Instantiate a temporary Node of this type and list editable properties with their default values.',
   validate_script_references:'Check literal group names, input actions and signal names in GDScript. For file paths use live_find_broken_references.',
+  run_gut_tests:'Run the GUT or gdUnit4 tests of the project in a separate headless Godot. Returns total, passed, failed, all_passed and a log tail, for gdUnit4 also each failure. For long suites pass async=true and poll live_get_gut_status.',
   save_scene:'Save the active editor scene only after import settles and conflicts are checked. Pass scene_path to pin the target, or first select the scene with live_open_in_godot.',
   batch:'Run a check plan of read-only steps and measurements, then save JSON and HTML. Temporary changes are rolled back. To edit scenes use live_batch_execute, to drive the game use live_batch_runtime.',
   batch_execute:'Run up to 100 EDITOR commands {tool,args} in one request, in order. Not a transaction, each command saves on its own. For many edits of one scene use live_editor_batch_edit. Commands of the running game are refused here, use live_batch_runtime. Cannot be nested.',
@@ -118,6 +119,22 @@ export function createCatalog(original){
     return {...tool,description:localize(description,key,known),
       inputSchema:{...inputSchema,properties:Object.fromEntries(Object.entries(inputSchema.properties??{}).map(([k,v])=>[k,localize(v,key,known)]))}};
   }
+  // Parameters this server adds to upstream commands.
+  function extend(key,tool){
+    const p=tool.inputSchema.properties;
+    if(key==='run_scene'){
+      p.frozen={...b,description:'Start with game time stopped before the first frame. Advance with live_step_frames, release with freeze=false there.'};
+      p.build_csharp={...b,description:'Build the C# project first. On errors the scene does not start and the compiler messages are returned.'};
+    }
+    if(key==='step_frames'){
+      p.until={...s,description:'Stop early when this expression is true, for example "node.is_on_floor()". tree and node are in scope. frames is then the limit, 600 by default.'};
+      p.node_path={...s,description:'Node available as node in until.'};
+      p.freeze={...b,description:'true stops game time after the step, false lets it run on. Default keeps the current state. Nodes with PROCESS_MODE_ALWAYS are not stopped.'};
+      p.sequence={...list(schema({at_frame:{type:'integer',minimum:0},event:o},['event'])),maxItems:512,description:'Input events by frame of this step, same events as live_send_input. Use it while time is frozen, a separate live_send_input would be missed.'};
+    }
+    if(key==='run_gut_tests')p.framework={...choice('gut','gdunit4'),description:'Default: the one installed in addons, GUT if both.'};
+    return tool;
+  }
   function register(row){
     const {name,inputSchema}=row.tool;
     if(entries.has(name)||byKey.has(row.key))throw Error('Duplicate tool '+name);
@@ -134,7 +151,7 @@ export function createCatalog(original){
   for(const tool of original){
     const key=tool.name.slice(5);
     if(aliases.has(key))continue;
-    register({key,tool,base:true,group:sources.has(key)?toolsetOf(key):key.startsWith('shader_')?'shaders':'studio',provider:sources.has(key)?adapter(key):'studio'});
+    register({key,tool:sources.has(key)?extend(key,tool):tool,base:true,group:sources.has(key)?toolsetOf(key):key.startsWith('shader_')?'shaders':'studio',provider:sources.has(key)?adapter(key):'studio'});
   }
   for(const t of allTools){
     const key=t.name;
@@ -147,7 +164,7 @@ export function createCatalog(original){
       tool.inputSchema.required=tool.inputSchema.required.filter(x=>x!=='animation_name');
       tool.description+=' For blend states use state_type and blend_points in the active scene.';
     }
-    if(!aliases.has(key))register({key,tool,group,provider:adapter(key)});
+    if(!aliases.has(key))register({key,tool:extend(key,tool),group,provider:adapter(key)});
   }
   for(const [single,multi] of aliases){
     const row=byKey.get(multi),singular=sources.get(single);

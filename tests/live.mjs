@@ -19,7 +19,7 @@ if(process.env.TEST_V1_ADDON){
   fs.cpSync(process.env.TEST_V1_ADDON,join(root,'addons/godot_mcp'),{recursive:true});
 }
 const entry=resolve(process.argv[3]||join(tests,'../build/index.js'));
-const transport=new StdioClientTransport({command:process.execPath,args:[entry],env:{...process.env},stderr:'pipe'});
+const transport=new StdioClientTransport({command:process.execPath,args:[entry],env:{...process.env},stderr:'ignore'});
 const client=new Client({name:'godot-live-test',version:'1'},{capabilities:{}});
 const history=[];
 await client.connect(transport);

@@ -2,9 +2,11 @@ import {DapClient} from 'godot-mcp-bridge/dist/dap-client.js';
 import net from 'node:net';
 import http from 'node:http';
 import fs from 'node:fs';
+import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {WebSocketServer} from 'ws';
 import {projectMapAnswer} from 'godot-mcp-bridge/dist/project-map.js';
+import {hasGdUnit,runGdUnit} from './gdunit.js';
 import {projectStatistics,findUnusedResources} from 'godot-mcp-bridge/dist/project-scan.js';
 
 // Godot 4.7 reads both optional DAP Source fields unconditionally.
@@ -23,7 +25,7 @@ function listen(server){
     server.listen(0,'127.0.0.1',()=>ok(server.address().port));
   });
 }
-export async function editorServices(existing){
+export async function editorServices(existing,exe){
   const sockets=[net.createServer(),net.createServer(),net.createServer()];
   let lsp,dap,remote;
   try{[lsp,dap,remote]=await Promise.all(sockets.map(listen));}
@@ -111,6 +113,21 @@ export async function editorServices(existing){
       if(key==='add_state_machine_state'&&(a.state_type||a.state_machine_path)){
         if(a.dry_run)throw Error('Blend states require an active scene and do not support dry_run');
         return invoke('workbench.'+key,{...a,animation:a.animation_name??'',position_x:a.position?.x??0,position_y:a.position?.y??0});
+      }
+      if(key==='run_scene'&&a.build_csharp){
+        const {build_csharp,...scene}=a;
+        const build=await invoke('workbench.build_csharp',{});
+        if(!build.success)return {ok:false,error:'The C# build failed, the scene was not started.',build};
+        return {...await invoke(key,scene),build};
+      }
+      if(key==='get_gut_status'&&jobs.has(a.job_id))return jobs.get(a.job_id);
+      if(key==='run_gut_tests'&&(a.framework==='gdunit4'||!a.framework&&hasGdUnit(root)&&!fs.existsSync(join(root,'addons/gut')))){
+        if(!hasGdUnit(root))throw Error('gdUnit4 is not installed in res://addons/gdUnit4');
+        if(!a.async)return runGdUnit(root,exe,a.test_dir);
+        const job_id='gdunit_'+randomUUID(),job={ok:true,job_id,framework:'gdunit4',status:'running'};
+        jobs.set(job_id,job);
+        runGdUnit(root,exe,a.test_dir).then(r=>Object.assign(job,r,{status:'done'}),e=>Object.assign(job,{ok:false,error:e.message,status:'done'}));
+        return job;
       }
       if(key==='run_gut_tests'||key==='get_gut_status'){
         const data=await invoke(key,a);

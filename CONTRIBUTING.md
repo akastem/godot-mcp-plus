@@ -64,6 +64,7 @@ godot-mcp-plus/
 |---|---|
 | `node tests/coverage.mjs build/qa` | Every Bridge command in a live editor. `GUT_DIR` and `TEST_RESTART=1` add GUT and restart |
 | `node tests/live.mjs build/qa`, `node tests/studio.mjs build/qa`, `node tests/shader_lab.mjs build/qa`, `node tests/queue.mjs` | Editor, measurements, shaders, parallel calls and merged commands |
+| `node tests/steps.mjs` | Frozen start, exact steps, gdUnit4 report (stand-in), C# build |
 | `node tests/attach.mjs` | Joining an editor that is already open, installing into it, doctor |
 | `node tests/lighting.mjs <folder with godot/>` | Lighting on a copy of a project |
 | `node tests/standalone.mjs build/qa` | Commands without an open editor |

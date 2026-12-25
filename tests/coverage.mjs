@@ -93,7 +93,7 @@ fs.writeFileSync(file('new.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width=
 fs.writeFileSync(file('missing.gd'),'extends Node\nfunc texture():\n\treturn load("res://old.svg")\n');
 const client=new Client({name:'studio-coverage',version:'1'},{capabilities:{}});
 const history=[],errors=[];
-await client.connect(new StdioClientTransport({command:process.execPath,args:[resolve('build/index.js')],env:{...process.env},stderr:'pipe'}));
+await client.connect(new StdioClientTransport({command:process.execPath,args:[resolve('build/index.js')],env:{...process.env},stderr:'ignore'}));
 async function call(t,a={},expect=false){
  const r=await client.callTool({name:t.startsWith('catalog_')?t:'live_'+t,arguments:a},undefined,{timeout:t.startsWith('repro')||t==='run_smoke_test'?120000:30000});
  const raw=r.content[0].text;

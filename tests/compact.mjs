@@ -4,7 +4,7 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import assert from 'node:assert/strict';
 async function connect(mode){
   const client=new Client({name:'compact-test',version:'1'},{capabilities:{}});
-  await client.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env,GODOT_PLUS_CATALOG:mode},stderr:'pipe'}));
+  await client.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env,GODOT_PLUS_CATALOG:mode},stderr:'ignore'}));
   const call=async(name,args={})=>{const r=await client.callTool({name,arguments:args});return {error:r.isError===true,text:r.content[0].text};};
   return {client,call,json:async(n,a)=>JSON.parse((await call(n,a)).text),list:async()=>(await client.listTools()).tools};
 }

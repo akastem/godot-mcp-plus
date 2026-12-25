@@ -22,7 +22,7 @@ for(const cycles of process.argv.slice(2).map(Number)){
  fs.appendFileSync(file('lab.gd'),'\nfunc _ready():\n\tif not Engine.is_editor_hint():\n\t\tmoves += 1\n\t\tmoves += 1\n');
  const line=fs.readFileSync(file('lab.gd'),'utf8').split('\n').findLastIndex(s=>s.includes('moves +=')); // preceding line, 1-based
  const client=new Client({name:'studio-leak-probe',version:'1'},{capabilities:{}});
- await client.connect(new StdioClientTransport({command:process.execPath,args:[resolve('build/index.js')],env:{...process.env,GODOT_PLUS_VERBOSE:'1'},stderr:'pipe'}));
+ await client.connect(new StdioClientTransport({command:process.execPath,args:[resolve('build/index.js')],env:{...process.env,GODOT_PLUS_VERBOSE:'1'},stderr:'ignore'}));
  async function call(key,args={}){
     const r=await client.callTool({name:'live_'+key,arguments:args});
     assert(!r.isError,r.content[0].text);
@@ -53,6 +53,9 @@ for(const cycles of process.argv.slice(2).map(Number)){
     await sleep(650);
     await call('stop_scene');
     await sleep(700);
+ }catch(e){
+    console.log('FAILED',e.message);
+    throw e;
  }finally{
     fs.writeFileSync(file('.godot/finish-test'),'quit');
     try{

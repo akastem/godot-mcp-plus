@@ -41,7 +41,7 @@ async function until(check,what,ms=30000){
 }
 async function connect(){
   const client=new Client({name:'attach-test',version:'1'},{capabilities:{}});
-  await client.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env,stderr:'pipe'}));
+  await client.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env,stderr:'ignore'}));
   const raw=async(name,args={})=>{const r=await client.callTool({name:'catalog_call',arguments:{name:'live_'+name,args}});return {error:r.isError===true,text:r.content[0].text};};
   return {client,raw,call:async(name,args)=>{const r=await raw(name,args);assert(!r.error,name+' '+r.text.slice(0,500));return JSON.parse(r.text);}};
 }
@@ -87,6 +87,7 @@ try{
   await mcp.call('save_scene',{scene_path:'res://lab.tscn'});
   assert(fs.readFileSync(file('lab.tscn'),'utf8').includes('Joined'));
   await mcp.call('gd_diagnostics',{path:'res://lab.gd'});
+  await mcp.call('lint_gdscript',{path:'res://lab.gd'});
   await mcp.call('run_scene',{scene:'res://lab.tscn'});
   await mcp.call('gpu_profile',{frames:20,warmup:5});
   await mcp.call('stop_scene');

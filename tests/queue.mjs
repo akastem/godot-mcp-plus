@@ -9,7 +9,7 @@ const root=fs.mkdtempSync(resolve('build/qa','queue-'));
 fs.cpSync('tests/fixture',root,{recursive:true});
 console.log('PROJECT',root);
 const client=new Client({name:'queue-test',version:'1'},{capabilities:{}});
-await client.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env},stderr:'pipe'}));
+await client.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env},stderr:'ignore'}));
 const call=async(name,args={})=>{
   const r=await client.callTool({name:'live_'+name,arguments:args});
   assert(!r.isError,name+' '+r.content[0].text.slice(0,400));

@@ -30,7 +30,7 @@ function handler(key,provider){
  return location(addon+file,'func '+entry[2]+'\\(');
 }
 const client=new Client({name:'catalog-test',version:'1'},{capabilities:{}});
-const transport=new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env,GODOT_PLUS_CATALOG:'base'},stderr:'pipe'});
+const transport=new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env,GODOT_PLUS_CATALOG:'base'},stderr:'ignore'});
 const call=async(name,args={})=>{
  const result=await client.callTool({name,arguments:args});
  assert(!result.isError,result.content[0].text);
@@ -65,7 +65,7 @@ try{
    assert(!/get_guide|enable_toolset|find_tools|get_godot_status/.test(text),t.name+' mentions a tool that is not published');
  }
  const cached=new Client({name:'codex',version:'1'},{capabilities:{}});
- await cached.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env,GODOT_PLUS_CATALOG:''},stderr:'pipe'}));
+ await cached.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env,GODOT_PLUS_CATALOG:''},stderr:'ignore'}));
  try{
    assert.deepEqual((await cached.listTools()).tools,full);
    await cached.callTool({name:'catalog_groups',arguments:{action:'disable',groups:['debug']}});
@@ -119,9 +119,9 @@ try{
  const report=['# godot-mcp-plus: реестр инструментов','',
   'Проверка tools/list и маршрутов по установленному godot-mcp-bridge 1.3.0. Это статическая сверка обработчиков и тест публикации, а не прогон каждой игровой операции.',
   '', 'В исходном списке 106 команд. В Bridge 231, из них 32 ранее подключены и 199 разобраны при расширении. Девять объединены. С дополнительными операциями и управлением группами всего '+full.length+' уникальных имён. Codex получает полный список сразу, обычный стартовый набор содержит '+base.length+' команд.',
-  '', '## Bridge', '', 'existing — исходный адаптер, added — новая команда, renamed — уточнено имя, merged — форма вызова объединена. Для dual показаны оба обработчика. В столбце действия приведены описания канонических команд Studio. Для встроенных инструментов указаны точки объявления или диспетчеризации.',
-  '',render(['Bridge','Studio','Решение','Группа','Канал','Исходник','Параметры Bridge','Действие'],rows),
-  '','## Остальные операции','',render(['Studio','Группа','Исходник','Действие'],supplemental),''].join('\n');
+  '', '## Bridge', '', 'existing — исходный адаптер, added — новая команда, renamed — уточнено имя, merged — форма вызова объединена. Для dual показаны оба обработчика. В столбце действия приведены описания команд сервера. Для встроенных инструментов указаны точки объявления или диспетчеризации.',
+  '',render(['Bridge','Команда','Решение','Группа','Канал','Исходник','Параметры Bridge','Действие'],rows),
+  '','## Остальные операции','',render(['Команда','Группа','Исходник','Действие'],supplemental),''].join('\n');
  if(process.argv.includes('--write'))fs.writeFileSync('CATALOG.md',report);
  else assert.equal(read('CATALOG.md'),report,'Run npm run audit to refresh the catalog');
  await call('catalog_groups',{action:'reset'});

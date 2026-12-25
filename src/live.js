@@ -64,6 +64,27 @@ const addonPath = 'res://addons/godot_mcp/';
 const plugin = addonPath+'plugin.cfg';
 const autoload = '*'+addonPath+'runtime/mcp_runtime.gd';
 const marker = 'live-probe-1.3.0-v10';
+// On Windows a scanner may hold freshly copied files for a moment.
+export function move(from,to){
+  for(let left=40;;left--){
+    try{return fs.renameSync(from,to);}
+    catch(e){
+      if(!left||!['EPERM','EACCES','EBUSY'].includes(e.code))throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);
+    }
+  }
+}
+// Copy the addon next to its final place, then switch it in with one rename.
+function place(addons,id){
+  const staging=join(addons,'.live-'+id);
+  try{
+    prepare(staging);
+    move(staging,join(addons,'godot_mcp'));
+  }catch(e){
+    fs.rmSync(staging,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+    throw e;
+  }
+}
 function patch(file,from,to) {
   const src = fs.readFileSync(file,'utf8').replaceAll('\r\n','\n');
   if (src.split(from).length!==2) throw Error('Incompatible upstream addon: '+file);
@@ -190,7 +211,8 @@ function enable(text,section,key,transform) {
 function migrate(dir,backup,version) {
   if(['live-probe-1.3.0-v8','live-probe-1.3.0-v9'].includes(version)){
     if(fs.lstatSync(join(dir,'pro')).isSymbolicLink())throw Error('Invalid managed directory');
-    return replaceManaged(dir,backup,['attach.gd'],{
+    return replaceManaged(dir,backup,['attach.gd','runtime/step.gd'],{
+      'runtime/mcp_runtime.gd':'81a34db8ff176462e1da4b281ed953caaeb8f3af903b47cc497f4288d0f3ab52',
       'plugin.gd':'eaa52d5fc6f19e3ca200e6250d8ab34d19c0ede982128c93adb858761b33610a',
       'pro/workbench.gd':version.endsWith('8')?'4b8bd55cfb299dab5a2557cb7e0454f7db08f1c6bf6cdb2f7f916435e5e3674d':'af4482a5eece782c02e1babd3a1c276d583e223286eb8b6636c7d448108bf6e0'});
   }
@@ -223,7 +245,7 @@ function migrate(dir,backup,version) {
   if(!v5&&!v6&&!v7)added.push('runtime/shader_lab.gd');
   if(!v6&&!v7)added.push('runtime/studio.gd','runtime/studio_play.gd');
   if(v6||v7)hashes['runtime/studio_play.gd']='596870933b37ecce395fb839e158398a5ab2372014af5c0a58051d2ef0341791';
-  added.push('pro','attach.gd');
+  added.push('pro','attach.gd','runtime/step.gd');
   hashes['tools/project_tools.gd']='7be900a287cc4b6eae869cb3ca55f303b40c1071e280431098f9639aef2eb2be';
   hashes['tools/scene_tool_base.gd']='055732deee28a1cc7b8673dee16d924c3f7b152e68f8150036f2b5b9aa75f394';
   hashes['tools/script_tools.gd']='32469d93b6bc11753b730b4cc57b68302f48ce31a01e8b3736fafe6984cd7488';
@@ -252,15 +274,15 @@ function replaceManaged(dir,backup,added,hashes){
   try {
     for(const rel of [...added,...Object.keys(hashes),'.live-version']){
       const current=join(dir,rel),prev=join(original,rel);
-      if(!added.includes(rel)) fs.renameSync(current,prev);
+      if(!added.includes(rel)) move(current,prev);
       done.push(rel);
-      fs.renameSync(join(staged,rel),current);
+      move(join(staged,rel),current);
     }
   } catch(e) {
     for(const rel of done.reverse()){
       const current=join(dir,rel),prev=join(original,rel);
-      if(fs.existsSync(current))fs.renameSync(current,join(staged,rel));
-      if(fs.existsSync(prev))fs.renameSync(prev,current);
+      if(fs.existsSync(current))move(current,join(staged,rel));
+      if(fs.existsSync(prev))move(prev,current);
     }
     throw e;
   }
@@ -309,13 +331,11 @@ export function ensureAddon(root,install) {
   if(upgrade) migrate(dir,backup,version);
   if(!exists) {
     fs.mkdirSync(addons,{recursive:true});
-    const staging=join(addons,'.live-'+id);
-    prepare(staging);
-    fs.renameSync(staging,dir);
+    place(addons,id);
   }
   if(fs.readFileSync(config,'utf8')!==old) throw Error('project.godot changed during installation; refusing overwrite');
   fs.writeFileSync(tmp,next,{flag:'wx'});
-  fs.renameSync(tmp,config);
+  move(tmp,config);
   return backup;
 }
 
@@ -331,10 +351,9 @@ async function open(args,exe) {
   if(args.attach&&!pid){
     if(!args.install||addonState(root).state!=='missing')throw Error('No open editor with an enabled Godot MCP addon. Open the project and enable it in Project Settings > Plugins, or omit attach to start an editor.');
     // The open editor owns project.godot, so only new files are added here.
-    const addons=join(root,'addons'),staging=join(addons,'.live-'+randomUUID());
+    const addons=join(root,'addons');
     if(fs.lstatSync(addons,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('Refusing symlink '+addons);
-    prepare(staging);
-    fs.renameSync(staging,join(addons,'godot_mcp'));
+    place(addons,randomUUID());
     return {connected:false,installed:true,next:'Switch to the open editor so that it scans the new files. Then enable Godot MCP in Project Settings > Plugins and call live_open again.'};
   }
   if(pid&&addonState(root).state!=='current')throw Error('The open editor runs an older addon. Save and close it, then call live_open with install=true.');
@@ -351,8 +370,8 @@ async function open(args,exe) {
   bridge.invokeTool=(key,args)=>send(key,{...args,__proof:sessionProof});
   opening=true;
   try {
-    if(pid)return await joinEditor(root,pid,secret,scene);
-    services=await editorServices();
+    if(pid)return await joinEditor(root,pid,secret,scene,exe);
+    services=await editorServices(undefined,exe);
     await bridge.start();
     const env={...process.env,...services.env,GODOT_MCP_PORT:String(bridge.getStatus().port),GODOT_MCP_SECRET:secret,GODOT_LIVE_PROOF:proof};
     const log=join(root,'.godot','live-editor.log');
@@ -375,11 +394,11 @@ async function open(args,exe) {
 }
 
 // Hands a one-time session to an editor that is already open.
-async function joinEditor(root,pid,secret,scene){
+async function joinEditor(root,pid,secret,scene,exe){
   await bridge.start();
   const file=join(root,'.godot/mcp-session.json'),tmp=file+'.'+randomUUID();
   fs.writeFileSync(tmp,JSON.stringify({pid,time:Date.now()/1000,port:bridge.getStatus().port,secret,proof}),{flag:'wx',mode:0o600});
-  fs.renameSync(tmp,file);
+  move(tmp,file);
   try{
     for(let i=0;i<100&&!bridge.isConnected();i++)await sleep(100);
   }finally{fs.rmSync(file,{force:true});}
@@ -387,7 +406,7 @@ async function joinEditor(root,pid,secret,scene){
     bridge.stop();
     throw Error('The open editor (process '+pid+') did not answer. If it shows a dialog, close it. If it no longer runs, call live_open with attach=false.');
   }
-  services=await editorServices(await bridge.invokeTool('workbench._editor_ports',{}));
+  services=await editorServices(await bridge.invokeTool('workbench._editor_ports',{}),exe);
   editor=undefined;
   attached=pid;
   if(scene)await bridge.invokeTool('open_in_godot',{path:scene});
@@ -429,7 +448,7 @@ async function scenario(args) {
 function dispatch(tool,params){
   // invokeTool captures its timeout synchronously for these long operations.
   const normal=bridge.timeout;
-  if(tool.startsWith('workbench.')||tool==='watch'||tool==='run_gut_tests')bridge.timeout=660000;
+  if(tool.startsWith('workbench.')||tool==='watch'||tool==='step_frames'||tool==='run_gut_tests')bridge.timeout=660000;
   try{return bridge.invokeTool(tool,params);}finally{bridge.timeout=normal;}
 }
 // Measurements own the game while they run. Clients call read-only tools in
@@ -526,7 +545,11 @@ async function executeLive(name,args,exe,nested) {
           result.diff=await bridge.invokeTool('compare_screenshots',{__proof:proof,baseline:result.baseline.image,current:result.variant.image,diff_output:'res://.godot/live-frames/'+randomUUID()+'.png'});
         },nested);
       } else result=await services.call(row,['take_screenshot','compare_screenshots','run_scene'].includes(tool)?params:args,studioRoot,dispatch);
+      // The game closes its connection a moment later. Without this wait the
+      // next run_scene takes the old connection for the new game.
+      if(tool==='stop_scene')for(let i=0;i<60&&bridge.isRuntimeConnected();i++)await sleep(50);
     }
+    if(/inactive tab/.test(result?.error??''))result.error+=' Use live_open_in_godot with its path.';
     const image=result?.base64_png??result?.diff_base64_png;
     if(image){ delete result.base64_png; delete result.diff_base64_png; }
     const content=[{type:'text',text:JSON.stringify(result??{})}];
