@@ -12,8 +12,9 @@ import { VERSION } from './version.js';
 import { publication } from './catalog.js';
 import { catalog, callLive } from './live.js';
 import { join, dirname, basename, normalize, resolve } from 'path';
-import { existsSync, readdirSync, mkdirSync } from 'fs';
-import { spawn, execFile } from 'child_process';
+import { existsSync, readdirSync, readFileSync } from 'fs';
+import { once } from 'events';
+import { spawn, execFile, ChildProcess } from 'child_process';
 import { promisify } from 'util';
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -37,9 +38,11 @@ const __dirname = dirname(__filename);
  * Interface representing a running Godot process
  */
 interface GodotProcess {
-  process: any;
+  process: ChildProcess;
   output: string[];
   errors: string[];
+  running: boolean;
+  exitCode: number | null;
 }
 
 /**
@@ -159,10 +162,12 @@ class GodotServer {
     this.server.onerror = (error) => console.error('[MCP Error]', error);
 
     // Cleanup on exit
-    process.on('SIGINT', async () => {
-      await this.cleanup();
-      process.exit(0);
-    });
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+      process.on(signal, async () => {
+        await this.cleanup();
+        process.exit(0);
+      });
+    }
   }
 
   /**
@@ -402,15 +407,22 @@ class GodotServer {
   }
 
   /**
+   * Stop the game started by run_project, if it still runs
+   */
+  private killActiveProcess() {
+    if (this.activeProcess?.running) {
+      this.logDebug('Killing active Godot process');
+      this.activeProcess.process.kill();
+    }
+    this.activeProcess = null;
+  }
+
+  /**
    * Clean up resources when shutting down
    */
   private async cleanup() {
     this.logDebug('Cleaning up resources');
-    if (this.activeProcess) {
-      this.logDebug('Killing active Godot process');
-      this.activeProcess.process.kill();
-      this.activeProcess = null;
-    }
+    this.killActiveProcess();
     await this.server.close();
   }
 
@@ -450,8 +462,8 @@ class GodotServer {
           normalizedKey = this.parameterMappings[key];
         }
         
-        // Handle nested objects recursively
-        if (typeof params[key] === 'object' && params[key] !== null && !Array.isArray(params[key])) {
+        // Handle nested objects recursively, but keep the names of node properties
+        if (key !== 'properties' && typeof params[key] === 'object' && params[key] !== null && !Array.isArray(params[key])) {
           result[normalizedKey] = this.normalizeParameters(params[key] as OperationParams);
         } else {
           result[normalizedKey] = params[key];
@@ -475,8 +487,8 @@ class GodotServer {
         // Convert camelCase to snake_case
         const snakeKey = this.reverseParameterMappings[key] || key.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
         
-        // Handle nested objects recursively
-        if (typeof params[key] === 'object' && params[key] !== null && !Array.isArray(params[key])) {
+        // Handle nested objects recursively, but keep the names of node properties
+        if (key !== 'properties' && typeof params[key] === 'object' && params[key] !== null && !Array.isArray(params[key])) {
           result[snakeKey] = this.convertCamelToSnakeCase(params[key] as OperationParams);
         } else {
           result[snakeKey] = params[key];
@@ -713,7 +725,7 @@ class GodotServer {
         {
           name: 'get_debug_output',
           handler: this.handleGetDebugOutput.bind(this),
-          description: 'Get the current debug output and errors',
+          description: 'Get the output and errors of the project started by run_project, also after it ended',
           inputSchema: {
             type: 'object',
             properties: {},
@@ -777,7 +789,7 @@ class GodotServer {
         {
           name: 'create_scene',
           handler: this.handleCreateScene.bind(this),
-          description: 'Create a new Godot scene file',
+          description: 'Create a new Godot scene file. Refuses to replace an existing scene without overwrite',
           inputSchema: {
             type: 'object',
             properties: {
@@ -792,6 +804,10 @@ class GodotServer {
               rootNodeType: {
                 type: 'string',
                 description: 'Type of the root node (e.g., Node2D, Node3D)',
+              },
+              overwrite: {
+                type: 'boolean',
+                description: 'Replace the scene if it already exists (default: false)',
               },
             },
             required: ['projectPath', 'scenePath'],
@@ -826,7 +842,7 @@ class GodotServer {
               },
               properties: {
                 type: 'object',
-                description: 'Optional properties to set on the node',
+                description: 'Optional properties to set on the node. Vectors and colors are number lists or objects such as {"x":1,"y":2}, resources are res:// paths. If one does not fit, the scene is not changed',
               },
             },
             required: ['projectPath', 'scenePath', 'nodeType', 'nodeName'],
@@ -892,7 +908,7 @@ class GodotServer {
         {
           name: 'save_scene',
           handler: this.handleSaveScene.bind(this),
-          description: 'Save changes to a scene file',
+          description: 'Save changes to a scene file. Refuses to replace another scene at newPath without overwrite',
           inputSchema: {
             type: 'object',
             properties: {
@@ -907,6 +923,10 @@ class GodotServer {
               newPath: {
                 type: 'string',
                 description: 'Optional: New path to save the scene to (for creating variants)',
+              },
+              overwrite: {
+                type: 'boolean',
+                description: 'Replace the scene at newPath if it already exists (default: false)',
               },
             },
             required: ['projectPath', 'scenePath'],
@@ -1013,13 +1033,12 @@ class GodotServer {
       }
 
       this.logDebug(`Launching Godot editor for project: ${args.projectPath}`);
-      const process = spawn(this.godotPath, ['-e', '--path', args.projectPath], {
-        stdio: 'pipe',
+      // Nobody reads the output of this editor. A pipe would fill up and block it.
+      const editor = spawn(this.godotPath, ['-e', '--path', args.projectPath], {
+        stdio: 'ignore',
       });
-
-      process.on('error', (err: Error) => {
-        console.error('Failed to start Godot editor:', err);
-      });
+      await once(editor, 'spawn');
+      editor.unref();
 
       return {
         content: [
@@ -1078,10 +1097,7 @@ class GodotServer {
       }
 
       // Kill any existing process
-      if (this.activeProcess) {
-        this.logDebug('Killing existing Godot process before starting a new one');
-        this.activeProcess.process.kill();
-      }
+      this.killActiveProcess();
 
       const cmdArgs = ['-d', '--path', args.projectPath];
       if (args.scene && this.validatePath(args.scene)) {
@@ -1090,11 +1106,11 @@ class GodotServer {
       }
 
       this.logDebug(`Running Godot project: ${args.projectPath}`);
-      const process = spawn(this.godotPath!, cmdArgs, { stdio: 'pipe' });
+      const child = spawn(this.godotPath!, cmdArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
       const output: string[] = [];
       const errors: string[] = [];
 
-      process.stdout?.on('data', (data: Buffer) => {
+      child.stdout.on('data', (data: Buffer) => {
         const lines = data.toString().split('\n');
         output.push(...lines);
         lines.forEach((line: string) => {
@@ -1102,7 +1118,7 @@ class GodotServer {
         });
       });
 
-      process.stderr?.on('data', (data: Buffer) => {
+      child.stderr.on('data', (data: Buffer) => {
         const lines = data.toString().split('\n');
         errors.push(...lines);
         lines.forEach((line: string) => {
@@ -1110,21 +1126,16 @@ class GodotServer {
         });
       });
 
-      process.on('exit', (code: number | null) => {
+      // The output stays readable after the game ends, a crash is when it matters.
+      const game: GodotProcess = { process: child, output, errors, running: true, exitCode: null };
+      child.once('exit', (code: number | null) => {
         this.logDebug(`Godot process exited with code ${code}`);
-        if (this.activeProcess && this.activeProcess.process === process) {
-          this.activeProcess = null;
-        }
+        game.running = false;
+        game.exitCode = code;
       });
-
-      process.on('error', (err: Error) => {
-        console.error('Failed to start Godot process:', err);
-        if (this.activeProcess && this.activeProcess.process === process) {
-          this.activeProcess = null;
-        }
-      });
-
-      this.activeProcess = { process, output, errors };
+      await once(child, 'spawn');
+      child.on('error', (err: Error) => console.error('Godot process error:', err));
+      this.activeProcess = game;
 
       return {
         content: [
@@ -1153,11 +1164,8 @@ class GodotServer {
   private async handleGetDebugOutput() {
     if (!this.activeProcess) {
       return this.createErrorResponse(
-        'No active Godot process.',
-        [
-          'Use run_project to start a Godot project first',
-          'Check if the Godot process crashed unexpectedly',
-        ]
+        'No Godot process was started.',
+        ['Use run_project to start a Godot project first']
       );
     }
 
@@ -1167,6 +1175,8 @@ class GodotServer {
           type: 'text',
           text: JSON.stringify(
             {
+              running: this.activeProcess.running,
+              exitCode: this.activeProcess.exitCode,
               output: this.activeProcess.output,
               errors: this.activeProcess.errors,
             },
@@ -1192,11 +1202,8 @@ class GodotServer {
       );
     }
 
-    this.logDebug('Stopping active Godot process');
-    this.activeProcess.process.kill();
-    const output = this.activeProcess.output;
-    const errors = this.activeProcess.errors;
-    this.activeProcess = null;
+    const { output, errors, running, exitCode } = this.activeProcess;
+    this.killActiveProcess();
 
     return {
       content: [
@@ -1204,7 +1211,7 @@ class GodotServer {
           type: 'text',
           text: JSON.stringify(
             {
-              message: 'Godot project stopped',
+              message: running ? 'Godot project stopped' : `Godot project had already ended with exit code ${exitCode}`,
               finalOutput: output,
               finalErrors: errors,
             },
@@ -1431,8 +1438,7 @@ class GodotServer {
       // Extract project name from project.godot file
       let projectName = basename(args.projectPath);
       try {
-        const fs = require('fs');
-        const projectFileContent = fs.readFileSync(projectFile, 'utf8');
+        const projectFileContent = readFileSync(projectFile, 'utf8');
         const configNameMatch = projectFileContent.match(/config\/name="([^"]+)"/);
         if (configNameMatch && configNameMatch[1]) {
           projectName = configNameMatch[1];
@@ -1518,6 +1524,7 @@ class GodotServer {
       const params = {
         scenePath: args.scenePath,
         rootNodeType,
+        overwrite: args.overwrite === true,
       };
 
       // Execute the operation
@@ -1918,6 +1925,7 @@ class GodotServer {
       // Add optional parameters
       if (args.newPath) {
         params.newPath = args.newPath;
+        params.overwrite = args.overwrite === true;
       }
 
       // Execute the operation
@@ -2197,6 +2205,8 @@ class GodotServer {
 
       console.error(`[SERVER] Using Godot at: ${this.godotPath}`);
 
+      // The client is gone: do not leave its game running.
+      process.stdin.once('end', () => this.killActiveProcess());
       const transport = new StdioServerTransport();
       await this.server.connect(transport);
       console.error('Godot MCP server running on stdio');

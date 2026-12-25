@@ -42,12 +42,12 @@ export function runGdUnit(root,exe,test_dir='res://test',timeout=600000){
     child.stdout.on('data',keep);
     child.stderr.on('data',keep);
     child.once('error',fail);
-    child.once('close',(exit_code,signal)=>{
+    child.once('close',(exit_code,signal)=>{try{
       const files=fs.readdirSync(join(root,report),{recursive:true}).filter(f=>/results\.xml$/.test(f));
       const clean=log.replace(/\x1b\[[\d;]*[A-Za-z]/g,''),tail=clean.slice(-3000);
       if(!files.length)return ok({ok:false,framework:'gdunit4',...(signal?{error:'Timed out after '+timeout/1000+' s'}:explainMissing(clean,exit_code)),exit_code,log:tail});
       const result=parseReport(fs.readFileSync(join(root,report,files.at(-1)),'utf8'));
       ok({ok:true,framework:'gdunit4',test_dir,...result,all_passed:result.total>0&&!result.failed&&exit_code!==null&&exit_code<100||exit_code===101&&!result.failed,exit_code,...(exit_code===101?{warning:'gdUnit4 reports warnings, usually orphan nodes. See log.'}:{}),report:'res://'+report+'/'+files.at(-1).replaceAll('\\','/'),log:tail});
-    });
+    }catch(e){fail(e);}});
   });
 }

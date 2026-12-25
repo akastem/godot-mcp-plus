@@ -52,6 +52,8 @@ build/               Compiled output, generated
 | `node tests/steps.mjs` | Frozen start, exact steps, C# build |
 | `node tests/attach.mjs` | Joining an open editor, installing into it, doctor |
 | `node tests/standalone.mjs build/qa` | Commands without an open editor |
+| `node tests/offline.mjs` | The same commands on inherited and nested scenes, their UIDs, refusals, leftover processes |
+| `node tests/stuck.mjs` | Breakpoints during a measurement, failed background jobs |
 | `npm run test:leaks` | Breakpoint cleanup |
 | `node tests/gdunit.mjs` | Real gdUnit4. Set `GDUNIT_DIR` to its `addons/gdUnit4` folder |
 | `node tests/lighting.mjs <folder>`, `npm run test:writes` | Written for the maintainer's own game projects, which are not published |
@@ -64,7 +66,7 @@ First check whether an existing command can take a new parameter. If not:
 
 1. Describe it in `src/catalog.js`: name, group, input schema, provider. Standalone commands are declared in `src/index.ts`.
 2. Implement it in `src/services.js`, `src/scripts/workbench.gd` or the matching module. A command that writes needs `dry_run` or undo.
-3. If a script of the addon changed, update the copying and the upgrade checks in `src/live.js`.
+3. If a script of the addon changed, raise `marker` in `src/live.js`, add the hashes of the replaced files to `migrate()` and update the digest in `tests/install.mjs`. Otherwise existing projects keep the old script.
 4. Test the effect and the expected refusal on a disposable project.
 5. Run `npm run audit` to refresh `docs/CATALOG.md`, then `npm test`.
 

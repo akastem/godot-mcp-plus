@@ -64,6 +64,12 @@ export async function editorServices(existing,exe){
     return next;
   }
   const jobs=new Map();
+  let importing=false;
+  function remember(id,job){
+    if(jobs.size>=32)for(const [old,{status}] of jobs)if(status!=='running'){jobs.delete(old);break;}
+    jobs.set(id,job);
+    return job;
+  }
   let closeMap;
   return {env,argv:['--debug-server','tcp://127.0.0.1:'+remote,'--lsp-port',String(lsp),'--dap-port',String(dap)],
     close(){closeMap?.();},
@@ -100,13 +106,12 @@ export async function editorServices(existing,exe){
           }
           if(!a.paths?.length)throw Error('Specify paths or job_id');
           if(!a.async)return invoke('workbench.'+key,a);
-          if([...jobs.values()].some(j=>j.status==='running'))throw Error('Another import job is running');
-          if(jobs.size>=32)jobs.delete(jobs.keys().next().value);
+          if(importing)throw Error('Another import job is running');
+          importing=true;
           const job_id=randomUUID();
-          const job={job_id,status:'running'};
-          jobs.set(job_id,job);
+          const job=remember(job_id,{job_id,status:'running'});
           invoke('workbench.'+key,a).then(data=>Object.assign(job,data,{status:data.all_imported?'complete':'failed'}),
-            err=>Object.assign(job,{status:'failed',error:err.message,ok:false}));
+            err=>Object.assign(job,{status:'failed',error:err.message,ok:false})).finally(()=>{importing=false;});
           return job;
         }
       }
@@ -123,10 +128,12 @@ export async function editorServices(existing,exe){
       if(key==='get_gut_status'&&jobs.has(a.job_id))return jobs.get(a.job_id);
       if(key==='run_gut_tests'&&(a.framework==='gdunit4'||!a.framework&&hasGdUnit(root)&&!fs.existsSync(join(root,'addons/gut')))){
         if(!hasGdUnit(root))throw Error('gdUnit4 is not installed in res://addons/gdUnit4');
-        if(!a.async)return runGdUnit(root,exe,a.test_dir);
-        const job_id='gdunit_'+randomUUID(),job={ok:true,job_id,framework:'gdunit4',status:'running'};
-        jobs.set(job_id,job);
-        runGdUnit(root,exe,a.test_dir).then(r=>Object.assign(job,r,{status:'done'}),e=>Object.assign(job,{ok:false,error:e.message,status:'done'}));
+        // A wrong folder throws here, before there is a job to poll.
+        const run=runGdUnit(root,exe,a.test_dir);
+        if(!a.async)return run;
+        const job_id='gdunit_'+randomUUID();
+        const job=remember(job_id,{ok:true,job_id,framework:'gdunit4',status:'running'});
+        run.then(r=>Object.assign(job,r,{status:'done'}),e=>Object.assign(job,{ok:false,error:e.message,status:'done'}));
         return job;
       }
       if(key==='run_gut_tests'||key==='get_gut_status'){

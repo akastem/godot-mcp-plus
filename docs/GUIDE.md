@@ -53,6 +53,8 @@ Use a separate copy of the project for smoke tests, input recordings and bulk ed
 | Repeat player movement in this run, or keep a bug as a file | `live_player_record`, `live_repro_record` |
 | Save the game state, or project files | `live_game_checkpoint`, `live_checkpoint_create` |
 
+Standalone commands keep inherited scenes, scene instances and UIDs. `create_scene`, and `save_scene` with `newPath`, replace an existing scene only with `overwrite:true`. `add_node` leaves the scene unchanged if a property does not exist or its value does not fit. `get_debug_output` also works after the game has ended and then shows its `exitCode`.
+
 Some commands of godot-mcp-bridge were merged or got clearer names. The old names still work in `catalog_call`:
 
 | Bridge name | Published as |
@@ -100,7 +102,7 @@ Checked with gdUnit4 6.2.3 on Godot 4.8. Good to know:
 Other ways to test:
 
 - `live_scenario`: input, two pictures and exact checks in one call.
-- `live_watch`: subscribes to signals and properties before it acts and returns what happened on each frame.
+- `live_watch`: subscribes to signals and properties before it acts and returns what happened on each frame. In `until` write vectors and colors as lists: `{"property":"position","equals":[0,1,0]}`.
 - `live_repro_record`, `live_repro_finish`, `live_repro_replay`: keep a bug as a file and replay it in a separate process.
 - `live_run_smoke_test`: random input from a seed. Look at `problems` and `not_tested` in the answer.
 - `live_game_regression`: compares numbers or a part of the picture with a saved state.
@@ -124,7 +126,7 @@ Other ways to test:
 }
 ```
 
-By default temporary changes in the running game are undone after the plan. Set `temporary:false` for input, tests, shader and file commands. Call debugger commands directly, because they pause the game. For long plans raise the timeout of the client. The status `running` does not mean success.
+By default temporary changes in the running game are undone after the plan. Set `temporary:false` for input, tests, shader and file commands. Call debugger commands directly, because they pause the game. They also work while a measurement or `live_scenario` waits for a game that stopped on a breakpoint. For long plans raise the timeout of the client. The status `running` does not mean success.
 
 ## Files and references
 

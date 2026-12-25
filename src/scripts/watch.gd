@@ -14,6 +14,31 @@ func note(a=null,b=null,c=null,d=null,e=null,f=null,g=null,h=null,i=null,j=null)
 				overflow = true
 			return
 
+# The expected value comes from JSON, where a vector is a list or an object.
+# Comparing those with == stops the script, and the caller never gets an answer.
+func matches(actual: Variant, expected: Variant) -> bool:
+	if (actual is int or actual is float) and (expected is int or expected is float):
+		return is_equal_approx(actual, expected)
+	if actual is StringName or actual is NodePath:
+		actual = str(actual)
+	var parts := []
+	match typeof(actual):
+		TYPE_VECTOR2, TYPE_VECTOR2I: parts = ["x","y"]
+		TYPE_VECTOR3, TYPE_VECTOR3I: parts = ["x","y","z"]
+		TYPE_VECTOR4, TYPE_VECTOR4I, TYPE_QUATERNION: parts = ["x","y","z","w"]
+		TYPE_COLOR: parts = ["r","g","b","a"]
+	if not parts.is_empty():
+		if expected is Array:
+			return expected.size() == parts.size() and range(parts.size()).all(func(i):return matches(actual[parts[i]],expected[i]))
+		return expected is Dictionary and parts.all(func(k):return expected.has(k) and matches(actual[k],expected[k]))
+	if typeof(actual) >= TYPE_PACKED_BYTE_ARRAY:
+		actual = Array(actual)
+	if actual is Array and expected is Array:
+		return actual.size() == expected.size() and range(actual.size()).all(func(i):return matches(actual[i],expected[i]))
+	if actual is Dictionary and expected is Dictionary:
+		return actual.size() == expected.size() and actual.keys().all(func(k):return expected.has(str(k)) and matches(actual[k],expected[str(k)]))
+	return typeof(actual) == typeof(expected) and actual == expected
+
 func run(runtime: Node, args: Dictionary) -> Dictionary:
 	var target: Node = runtime._resolve_runtime_node(args.node_path)
 	if not target:
@@ -66,7 +91,7 @@ func run(runtime: Node, args: Dictionary) -> Dictionary:
 		if until.has("signal") and events.any(func(e):return e.source == until.signal):
 			passed = true
 			break
-		if until.has("property") and row[until.property] == until.equals:
+		if until.has("property") and matches(row[until.property],until.equals):
 			passed = true
 			break
 	for sig in connections:

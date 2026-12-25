@@ -175,6 +175,140 @@ func instantiate_class(name_of_class):
     
     return result
 
+# UIDs chosen for scenes that this run has not saved yet.
+var _new_uids := {}
+
+# The UID that a file carries itself. The project cache is not used, because it
+# is missing in a fresh clone.
+func file_uid(path: String) -> String:
+    if _new_uids.has(path):
+        return _new_uids[path]
+    if FileAccess.file_exists(path + ".uid"):
+        return FileAccess.get_file_as_string(path + ".uid").strip_edges()
+    if FileAccess.file_exists(path + ".import"):
+        var config = ConfigFile.new()
+        if config.load(path + ".import") == OK:
+            return str(config.get_value("remap", "uid", ""))
+        return ""
+    if path.get_extension().to_lower() in ["tscn", "tres"]:
+        var file = FileAccess.open(path, FileAccess.READ)
+        var found = RegEx.create_from_string("^\\[gd_(?:scene|resource)\\b.*?\\suid=\"(uid://[^\"<>]+)\"").search(file.get_line()) if file else null
+        return found.get_string(1) if found else ""
+    var uid = ResourceLoader.get_resource_uid(path)
+    return "" if uid == ResourceUID.INVALID_ID else ResourceUID.id_to_text(uid)
+
+# Outside the editor ResourceSaver drops the UID of the file and of everything
+# it refers to. Put them back, a new file gets its own UID.
+func save_keeping_uids(resource: Resource, path: String) -> int:
+    var own = file_uid(path) if FileAccess.file_exists(path) else ResourceUID.id_to_text(ResourceUID.create_id())
+    var error = ResourceSaver.save(resource, path)
+    if error != OK:
+        return error
+    if not path.get_extension().to_lower() in ["tscn", "tres"]:
+        return OK if own.is_empty() else ResourceSaver.set_uid(path, ResourceUID.text_to_id(own))
+    var lines = FileAccess.get_file_as_string(path).split("\n")
+    if not own.is_empty() and not " uid=" in lines[0]:
+        lines[0] = lines[0].trim_suffix("]") + " uid=\"" + own + "\"]"
+    var reference = RegEx.create_from_string("^\\[ext_resource .*?(?= path=\"([^\"]+)\")")
+    for i in range(1, lines.size()):
+        if lines[i].begins_with("[") and not lines[i].begins_with("[ext_resource "):
+            break
+        var found = reference.search(lines[i])
+        if not found or " uid=" in found.get_string():
+            continue
+        var uid = file_uid(found.get_string(1))
+        if not uid.is_empty():
+            lines[i] = lines[i].insert(found.get_end(), " uid=\"" + uid + "\"")
+    var file = FileAccess.open(path, FileAccess.WRITE)
+    if not file:
+        return FileAccess.get_open_error()
+    file.store_string("\n".join(lines))
+    file.close()
+    _new_uids.erase(path)
+    return file_error(path, lines)
+
+func file_error(path: String, lines: PackedStringArray) -> int:
+    return OK if FileAccess.get_file_as_string(path) == "\n".join(lines) else ERR_FILE_CANT_WRITE
+
+const COMPONENTS = {
+    TYPE_VECTOR2: ["x", "y"], TYPE_VECTOR2I: ["x", "y"],
+    TYPE_VECTOR3: ["x", "y", "z"], TYPE_VECTOR3I: ["x", "y", "z"],
+    TYPE_VECTOR4: ["x", "y", "z", "w"], TYPE_VECTOR4I: ["x", "y", "z", "w"],
+    TYPE_QUATERNION: ["x", "y", "z", "w"], TYPE_COLOR: ["r", "g", "b", "a"]
+}
+
+func is_number(value) -> bool:
+    return typeof(value) in [TYPE_INT, TYPE_FLOAT]
+
+# JSON has no vectors, colors or resources. Returns [value], or [] if the value does not fit.
+func from_json(value, type: int) -> Array:
+    if type == TYPE_NIL:
+        return [load(value) if value is String and value.begins_with("res://") and ResourceLoader.exists(value) else value]
+    if typeof(value) == type and type != TYPE_OBJECT:
+        return [value]
+    if type == TYPE_OBJECT:
+        if value == null:
+            return [null]
+        var resource = load(value) if value is String and value.begins_with("res://") and ResourceLoader.exists(value) else null
+        return [resource] if resource else []
+    if type == TYPE_FLOAT and is_number(value):
+        return [float(value)]
+    if type == TYPE_INT and is_number(value) and value == floor(value):
+        return [int(value)]
+    if type in [TYPE_STRING_NAME, TYPE_NODE_PATH] and value is String:
+        return [type_convert(value, type)]
+    if COMPONENTS.has(type) and (value is Array or value is Dictionary):
+        var keys = COMPONENTS[type]
+        var required = 3 if type == TYPE_COLOR else keys.size()
+        if value.size() < required or value.size() > keys.size():
+            return []
+        var result = type_convert(null, type)
+        if type == TYPE_COLOR:
+            result.a = 1.0
+        for i in value.size():
+            var key = keys[i] if value is Array else str(value.keys()[i])
+            var part = value[i] if value is Array else value[key]
+            if not key in keys or not is_number(part):
+                return []
+            result[key] = part
+        return [result]
+    if type == TYPE_COLOR and value is String and Color.html_is_valid(value):
+        return [Color.html(value)]
+    # Everything else can be written the way a scene file does, "Rect2(0, 0, 8, 8)".
+    if value is String and not "Object(" in value and not "Resource(" in value:
+        var parsed = str_to_var(value)
+        return [parsed] if typeof(parsed) == type else []
+    if value is Array and type >= TYPE_PACKED_BYTE_ARRAY and value.all(func(item): return is_number(item) or item is String):
+        return [type_convert(value, type)]
+    return []
+
+# GDScript stops with an error when it compares a vector with a string.
+func matches(a, b) -> bool:
+    if a is float and b is float:
+        return is_equal_approx(a, b)
+    return typeof(a) == typeof(b) and a == b
+
+# Returns an empty string, or the reason why the property was not set.
+func set_property(node: Node, property: String, value) -> String:
+    if property.begins_with("metadata/"):
+        node.set(property, value)
+        return ""
+    var type = -1
+    for info in node.get_property_list():
+        if info.name == property and not info.usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP):
+            type = info.type
+    if type < 0:
+        return node.get_class() + " has no property " + property
+    var converted = from_json(value, type)
+    if converted.is_empty():
+        return property + " expects " + type_string(type) + ", got " + JSON.stringify(value)
+    var before = node.get(property)
+    node.set(property, converted[0])
+    var after = node.get(property)
+    if not matches(after, converted[0]) and matches(after, before):
+        return property + " did not accept " + JSON.stringify(value)
+    return ""
+
 # Create a new scene with a specified root node type
 func create_scene(params):
     print("Creating scene: " + params.scene_path)
@@ -206,6 +340,11 @@ func create_scene(params):
     if debug_mode:
         print("Scene path (with res://): " + full_scene_path)
     
+    if FileAccess.file_exists(full_scene_path) and not params.get("overwrite", false):
+        printerr("Scene already exists: " + full_scene_path + ". Pass overwrite=true to replace it.")
+        _failed = true
+        return
+
     # Convert resource path to an absolute path
     var absolute_scene_path = ProjectSettings.globalize_path(full_scene_path)
     if debug_mode:
@@ -363,7 +502,7 @@ func create_scene(params):
         # Save the scene
         if debug_mode:
             print("Saving scene to: " + full_scene_path)
-        var save_error = ResourceSaver.save(packed_scene, full_scene_path)
+        var save_error = save_keeping_uids(packed_scene, full_scene_path)
         if debug_mode:
             print("Save result: " + str(save_error) + " (OK=" + str(OK) + ")")
         
@@ -504,7 +643,7 @@ func add_node(params):
     
     if debug_mode:
         print("Scene loaded successfully")
-    var scene_root = scene.instantiate()
+    var scene_root = scene.instantiate(PackedScene.GEN_EDIT_STATE_MAIN)
     _temporary_root = scene_root
     if debug_mode:
         print("Scene instantiated")
@@ -542,16 +681,13 @@ func add_node(params):
     if params.has("properties"):
         if debug_mode:
             print("Setting properties on node")
-        var properties = params.properties
-        for property in properties:
-            if debug_mode:
-                print("Setting property: " + property + " = " + str(properties[property]))
-            var value = properties[property]
-            if typeof(value) == TYPE_STRING and value.begins_with("res://"):
-                value = load(value)
-                if debug_mode:
-                    print("Loaded resource for property: " + property + " -> " + str(value))
-            new_node.set(property, value)
+        for property in params.properties:
+            var problem = set_property(new_node, str(property), params.properties[property])
+            if not problem.is_empty():
+                printerr("Property not set, scene unchanged: " + problem)
+                new_node.free()
+                _failed = true
+                return
     
     parent.add_child(new_node)
     new_node.owner = scene_root
@@ -566,7 +702,7 @@ func add_node(params):
     if result == OK:
         if debug_mode:
             print("Saving scene to: " + absolute_scene_path)
-        var save_error = ResourceSaver.save(packed_scene, absolute_scene_path)
+        var save_error = save_keeping_uids(packed_scene, full_scene_path)
         if debug_mode:
             print("Save result: " + str(save_error) + " (OK=" + str(OK) + ")")
         if save_error == OK:
@@ -581,8 +717,10 @@ func add_node(params):
                 print("Node '" + params.node_name + "' of type '" + params.node_type + "' added successfully")
         else:
             printerr("Failed to save scene: " + str(save_error))
+            _failed = true
     else:
         printerr("Failed to pack scene: " + str(result))
+        _failed = true
 
 # Load a sprite into a Sprite2D node
 func load_sprite(params):
@@ -628,7 +766,7 @@ func load_sprite(params):
         print("Scene loaded successfully")
     
     # Instance the scene
-    var scene_root = scene.instantiate()
+    var scene_root = scene.instantiate(PackedScene.GEN_EDIT_STATE_MAIN)
     _temporary_root = scene_root
     if debug_mode:
         print("Scene instantiated")
@@ -698,7 +836,7 @@ func load_sprite(params):
     if result == OK:
         if debug_mode:
             print("Saving scene to: " + full_scene_path)
-        var error = ResourceSaver.save(packed_scene, full_scene_path)
+        var error = save_keeping_uids(packed_scene, full_scene_path)
         if debug_mode:
             print("Save result: " + str(error) + " (OK=" + str(OK) + ")")
         
@@ -719,8 +857,10 @@ func load_sprite(params):
                 print("Sprite loaded successfully with texture: " + full_texture_path)
         else:
             printerr("Failed to save scene: " + str(error))
+            _failed = true
     else:
         printerr("Failed to pack scene: " + str(result))
+        _failed = true
 
 # Export a scene as a MeshLibrary resource
 func export_mesh_library(params):
@@ -768,7 +908,7 @@ func export_mesh_library(params):
         print("Scene loaded successfully")
     
     # Instance the scene
-    var scene_root = scene.instantiate()
+    var scene_root = scene.instantiate(PackedScene.GEN_EDIT_STATE_MAIN)
     _temporary_root = scene_root
     if debug_mode:
         print("Scene instantiated")
@@ -882,7 +1022,7 @@ func export_mesh_library(params):
     if item_id > 0:
         if debug_mode:
             print("Saving MeshLibrary to: " + full_output_path)
-        var error = ResourceSaver.save(mesh_library, full_output_path)
+        var error = save_keeping_uids(mesh_library, full_output_path)
         if debug_mode:
             print("Save result: " + str(error) + " (OK=" + str(OK) + ")")
         
@@ -903,8 +1043,10 @@ func export_mesh_library(params):
                 print("MeshLibrary exported successfully with " + str(item_id) + " items to: " + full_output_path)
         else:
             printerr("Failed to save MeshLibrary: " + str(error))
+            _failed = true
     else:
-        printerr("No valid meshes found in the scene")
+        printerr("No valid meshes found in the scene, nothing was exported")
+        _failed = true
 
 # Find files with a specific extension recursively
 func find_files(path, extension):
@@ -960,48 +1102,17 @@ func get_uid(params):
         _failed = true
         return
     
-    # Check if the UID file exists
-    var uid_path = file_path + ".uid"
-    if debug_mode:
-        print("UID file path: " + uid_path)
-    
-    var uid_check = FileAccess.file_exists(uid_path)
-    if debug_mode:
-        print("UID file exists check: " + str(uid_check))
-    
-    var f = FileAccess.open(uid_path, FileAccess.READ)
-    
-    if f:
-        # Read the UID content
-        var uid_content = f.get_as_text()
-        f.close()
-        if debug_mode:
-            print("UID content read successfully")
-        
-        # Return the UID content
-        var result = {
-            "file": file_path,
-            "absolutePath": absolute_path,
-            "uid": uid_content.strip_edges(),
-            "exists": true
-        }
-        if debug_mode:
-            print("UID result: " + JSON.stringify(result))
-        print(JSON.stringify(result))
+    var uid = file_uid(file_path)
+    var result = {
+        "file": file_path,
+        "absolutePath": absolute_path,
+        "exists": not uid.is_empty()
+    }
+    if uid.is_empty():
+        result.message = "This file has no UID yet. update_project_uids adds them to scenes, scripts and shaders, for other files open the project in the editor."
     else:
-        if debug_mode:
-            print("UID file does not exist or could not be opened")
-        
-        # UID file doesn't exist
-        var result = {
-            "file": file_path,
-            "absolutePath": absolute_path,
-            "exists": false,
-            "message": "UID file does not exist for this file. Use resave_resources to generate UIDs."
-        }
-        if debug_mode:
-            print("UID result: " + JSON.stringify(result))
-        print(JSON.stringify(result))
+        result.uid = uid
+    print(JSON.stringify(result))
 
 # Resave all resources to update UID references
 func resave_resources(_params):
@@ -1009,58 +1120,6 @@ func resave_resources(_params):
     
     # --path already selected this project.
     var project_path = "res://"
-    # Get all .tscn files
-    if debug_mode:
-        print("Searching for scene files in: " + project_path)
-    var scenes = find_files(project_path, ".tscn")
-    if debug_mode:
-        print("Found " + str(scenes.size()) + " scenes")
-    
-    # Resave each scene
-    var success_count = 0
-    var error_count = 0
-    
-    for scene_path in scenes:
-        if debug_mode:
-            print("Processing scene: " + scene_path)
-        
-        # Check if the scene file exists
-        var file_check = FileAccess.file_exists(scene_path)
-        if debug_mode:
-            print("Scene file exists check: " + str(file_check))
-        
-        if not file_check:
-            printerr("Scene file does not exist at: " + scene_path)
-            error_count += 1
-            continue
-        
-        # Load the scene
-        var scene = load(scene_path)
-        if scene:
-            if debug_mode:
-                print("Scene loaded successfully, saving...")
-            var error = ResourceSaver.save(scene, scene_path)
-            if debug_mode:
-                print("Save result: " + str(error) + " (OK=" + str(OK) + ")")
-            
-            if error == OK:
-                success_count += 1
-                if debug_mode:
-                    print("Scene saved successfully: " + scene_path)
-                
-                    # Verify the file was actually updated
-                    var file_check_after = FileAccess.file_exists(scene_path)
-                    print("File exists check after save: " + str(file_check_after))
-                
-                    if not file_check_after:
-                        printerr("File reported as saved but does not exist at: " + scene_path)
-            else:
-                error_count += 1
-                printerr("Failed to save: " + scene_path + ", error: " + str(error))
-        else:
-            error_count += 1
-            printerr("Failed to load: " + scene_path)
-    
     # Get all .gd and .shader files
     if debug_mode:
         print("Searching for script and shader files in: " + project_path)
@@ -1107,6 +1166,63 @@ func resave_resources(_params):
                 ResourceUID.add_id(uid, script_path)
             generated_uids += 1
 
+    # Get all .tscn files
+    if debug_mode:
+        print("Searching for scene files in: " + project_path)
+    var scenes = find_files(project_path, ".tscn")
+    if debug_mode:
+        print("Found " + str(scenes.size()) + " scenes")
+    
+    # Scenes refer to each other, so every UID is chosen before the first save.
+    for scene_path in scenes:
+        if file_uid(scene_path).is_empty() and load(scene_path):
+            _new_uids[scene_path] = ResourceUID.id_to_text(ResourceUID.create_id())
+
+    # Resave each scene
+    var success_count = 0
+    var error_count = 0
+    
+    for scene_path in scenes:
+        if debug_mode:
+            print("Processing scene: " + scene_path)
+        
+        # Check if the scene file exists
+        var file_check = FileAccess.file_exists(scene_path)
+        if debug_mode:
+            print("Scene file exists check: " + str(file_check))
+        
+        if not file_check:
+            printerr("Scene file does not exist at: " + scene_path)
+            error_count += 1
+            continue
+        
+        # Load the scene
+        var scene = load(scene_path)
+        if scene:
+            if debug_mode:
+                print("Scene loaded successfully, saving...")
+            var error = save_keeping_uids(scene, scene_path)
+            if debug_mode:
+                print("Save result: " + str(error) + " (OK=" + str(OK) + ")")
+            
+            if error == OK:
+                success_count += 1
+                if debug_mode:
+                    print("Scene saved successfully: " + scene_path)
+                
+                    # Verify the file was actually updated
+                    var file_check_after = FileAccess.file_exists(scene_path)
+                    print("File exists check after save: " + str(file_check_after))
+                
+                    if not file_check_after:
+                        printerr("File reported as saved but does not exist at: " + scene_path)
+            else:
+                error_count += 1
+                printerr("Failed to save: " + scene_path + ", error: " + str(error))
+        else:
+            error_count += 1
+            printerr("Failed to load: " + scene_path)
+
     _failed = error_count > 0 or generated_uids != missing_uids
     print("Summary:")
     print("- Scenes processed: " + str(scenes.size()))
@@ -1152,7 +1268,7 @@ func save_scene(params):
         print("Scene loaded successfully")
     
     # Instance the scene
-    var scene_root = scene.instantiate()
+    var scene_root = scene.instantiate(PackedScene.GEN_EDIT_STATE_MAIN)
     _temporary_root = scene_root
     if debug_mode:
         print("Scene instantiated")
@@ -1165,6 +1281,11 @@ func save_scene(params):
     if debug_mode:
         print("Save path: " + save_path)
     
+    if save_path.simplify_path() != full_scene_path.simplify_path() and FileAccess.file_exists(save_path) and not params.get("overwrite", false):
+        printerr("Scene already exists: " + save_path + ". Pass overwrite=true to replace it.")
+        _failed = true
+        return
+
     # Create directory if it doesn't exist
     if params.has("new_path"):
         var dir = DirAccess.open("res://")
@@ -1196,7 +1317,7 @@ func save_scene(params):
     if result == OK:
         if debug_mode:
             print("Saving scene to: " + save_path)
-        var error = ResourceSaver.save(packed_scene, save_path)
+        var error = save_keeping_uids(packed_scene, save_path)
         if debug_mode:
             print("Save result: " + str(error) + " (OK=" + str(OK) + ")")
         
@@ -1217,5 +1338,7 @@ func save_scene(params):
                 print("Scene saved successfully to: " + save_path)
         else:
             printerr("Failed to save scene: " + str(error))
+            _failed = true
     else:
         printerr("Failed to pack scene: " + str(result))
+        _failed = true

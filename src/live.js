@@ -18,6 +18,8 @@ import { shaderTools, shaderCall } from './shader_lab.js';
 import { editorFX, runtimeFX, editorPanel } from './lighting.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
+// npm may place the bridge next to this package instead of inside it.
+const bundledAddon = fileURLToPath(new URL('../bundled-addon/godot_mcp',import.meta.resolve('godot-mcp-bridge/dist/godot-bridge.js')));
 const exposed = new Set([
   ...editorFX,
   'scene_tree_dump','read_scene','set_node_properties','add_node','save_scene','undo_last',
@@ -63,7 +65,7 @@ for(const name of ['camera','performance','intersections','shader_lab','studio',
 const addonPath = 'res://addons/godot_mcp/';
 const plugin = addonPath+'plugin.cfg';
 const autoload = '*'+addonPath+'runtime/mcp_runtime.gd';
-const marker = 'live-probe-1.3.0-v10';
+const marker = 'live-probe-1.3.0-v11';
 // On Windows a scanner may hold freshly copied files for a moment.
 export function move(from,to){
   for(let left=40;;left--){
@@ -94,7 +96,7 @@ function patch(file,from,to) {
 // Only the managed editor and its debug game inherit both random keys.
 // A process occupying the old local port after shutdown cannot issue commands.
 function prepare(dir) {
-  fs.cpSync(join(here,'../node_modules/godot-mcp-bridge/bundled-addon/godot_mcp'),dir,{recursive:true});
+  fs.cpSync(bundledAddon,dir,{recursive:true});
   fs.copyFileSync(join(here,'scripts/live_probe.gd'),join(dir,'runtime/live_probe.gd'));
   fs.copyFileSync(join(here,'scripts/lighting.gd'),join(dir,'runtime/lighting.gd'));
   fs.copyFileSync(join(here,'scripts/flicker.gd'),join(dir,'runtime/flicker.gd'));
@@ -209,12 +211,17 @@ function enable(text,section,key,transform) {
 
 // Upgrade only managed files with known hashes. Preserve all unrelated files.
 function migrate(dir,backup,version) {
-  if(['live-probe-1.3.0-v8','live-probe-1.3.0-v9'].includes(version)){
+  // Commits v8 to v10 changed files without a new version, hence the lists.
+  if(['live-probe-1.3.0-v8','live-probe-1.3.0-v9','live-probe-1.3.0-v10'].includes(version)){
     if(fs.lstatSync(join(dir,'pro')).isSymbolicLink())throw Error('Invalid managed directory');
-    return replaceManaged(dir,backup,['attach.gd','runtime/step.gd'],{
-      'runtime/mcp_runtime.gd':'81a34db8ff176462e1da4b281ed953caaeb8f3af903b47cc497f4288d0f3ab52',
-      'plugin.gd':'eaa52d5fc6f19e3ca200e6250d8ab34d19c0ede982128c93adb858761b33610a',
-      'pro/workbench.gd':version.endsWith('8')?'4b8bd55cfb299dab5a2557cb7e0454f7db08f1c6bf6cdb2f7f916435e5e3674d':'af4482a5eece782c02e1babd3a1c276d583e223286eb8b6636c7d448108bf6e0'});
+    const hashes={'pro/watch.gd':'77b7d5e2f387b86d8d23562fe53ed8679510ebd6a94526146a1f418a0c4b5657',
+      'runtime/mcp_runtime.gd':['81a34db8ff176462e1da4b281ed953caaeb8f3af903b47cc497f4288d0f3ab52','dfedc9850640b72ce656cef01cf6f0738331f6ff3ec68ecfe2d627e8d44af96a'],
+      'pro/workbench.gd':['4b8bd55cfb299dab5a2557cb7e0454f7db08f1c6bf6cdb2f7f916435e5e3674d','af4482a5eece782c02e1babd3a1c276d583e223286eb8b6636c7d448108bf6e0',
+        '7fe8ee8a4639223bb2e2ac47324af716fb586beb5c92e64131fcfbcb2d489ef9','a3a01f28c0738d432842dbc1797b1c9e23f5b776c26d70b36a0c058aa46b15f1',
+        '28606a35dc6a741dad8b3b0929215f7f17759b5c1690b9fc89596235e2de31d3']};
+    if(!version.endsWith('v10'))hashes['plugin.gd']='eaa52d5fc6f19e3ca200e6250d8ab34d19c0ede982128c93adb858761b33610a';
+    const added=['attach.gd','runtime/step.gd'].filter(rel=>!fs.lstatSync(join(dir,rel),{throwIfNoEntry:false}));
+    return replaceManaged(dir,backup,added,hashes);
   }
   const v7=version==='live-probe-1.3.0-v7';
   const v2=version==='live-probe-1.3.0-v2';
@@ -259,10 +266,15 @@ function migrate(dir,backup,version) {
   return replaceManaged(dir,backup,added,hashes);
 }
 
+// Git may check the addon out with CRLF, that is not an edit.
+export function unchanged(file,known){
+  const raw=fs.readFileSync(file),sum=data=>createHash('sha256').update(data).digest('hex');
+  return [known].flat().some(hash=>hash===sum(raw)||hash===sum(raw.toString('utf8').replaceAll('\r\n','\n')));
+}
 function replaceManaged(dir,backup,added,hashes){
-  for(const [rel,hash] of Object.entries(hashes)){
+  for(const [rel,known] of Object.entries(hashes)){
     const file=join(dir,rel);
-    if(fs.lstatSync(file).isSymbolicLink()||createHash('sha256').update(fs.readFileSync(file)).digest('hex')!==hash)
+    if(fs.lstatSync(file).isSymbolicLink()||!unchanged(file,known))
       throw Error('Locally modified file, upgrade cancelled: '+rel);
   }
   const staged=backup+'.new',original=backup+'.original';
@@ -288,7 +300,7 @@ function replaceManaged(dir,backup,added,hashes){
   }
 }
 
-const older=[1,2,3,4,5,6,7,8,9].map(v=>'live-probe-1.3.0-v'+v);
+const older=[1,2,3,4,5,6,7,8,9,10].map(v=>'live-probe-1.3.0-v'+v);
 export function addonState(root){
   const dir=join(root,'addons/godot_mcp'),file=join(dir,'.live-version');
   const version=fs.existsSync(file)?fs.readFileSync(file,'utf8'):'';
@@ -339,10 +351,22 @@ export function ensureAddon(root,install) {
   return backup;
 }
 
+// A process that a signal ended has no exit code.
+export const alive=child=>!!child&&child.exitCode===null&&child.signalCode===null;
 let services,bridge,proof,editor,attached,opening=false,studioRoot;
 process.stdin.once('end',()=>{services?.close();bridge?.stop();});
+// The bridge puts the project path into the reason when it refuses another
+// project, such as the copy made for an export. ws throws above 123 bytes,
+// and that would end the server.
+async function startBridge(){
+  await bridge.start();
+  bridge.wss.on('connection',ws=>{
+    const close=ws.close.bind(ws);
+    ws.close=(code,reason)=>close(code,reason&&Buffer.from(reason).subarray(0,120).toString());
+  });
+}
 async function open(args,exe) {
-  if(opening || editor?.exitCode===null || bridge?.isConnected()) throw Error('Live editor already open. Close it before switching projects.');
+  if(opening || alive(editor) || bridge?.isConnected()) throw Error('Live editor already open. Close it before switching projects.');
   if(!exe || !isAbsolute(args.projectPath)) throw Error('Need a Godot executable and absolute projectPath.');
   const root=fs.realpathSync(args.projectPath);
   const scene=args.scene;
@@ -372,7 +396,7 @@ async function open(args,exe) {
   try {
     if(pid)return await joinEditor(root,pid,secret,scene,exe);
     services=await editorServices(undefined,exe);
-    await bridge.start();
+    await startBridge();
     const env={...process.env,...services.env,GODOT_MCP_PORT:String(bridge.getStatus().port),GODOT_MCP_SECRET:secret,GODOT_LIVE_PROOF:proof};
     const log=join(root,'.godot','live-editor.log');
     fs.mkdirSync(dirname(log),{recursive:true});
@@ -395,7 +419,7 @@ async function open(args,exe) {
 
 // Hands a one-time session to an editor that is already open.
 async function joinEditor(root,pid,secret,scene,exe){
-  await bridge.start();
+  await startBridge();
   const file=join(root,'.godot/mcp-session.json'),tmp=file+'.'+randomUUID();
   fs.writeFileSync(tmp,JSON.stringify({pid,time:Date.now()/1000,port:bridge.getStatus().port,secret,proof}),{flag:'wx',mode:0o600});
   move(tmp,file);
@@ -463,6 +487,23 @@ async function measure(run,nested){
   const done=release;
   try{return await run();}finally{scenarioRunning--;done();}
 }
+// A game that stopped on a breakpoint or an error answers nothing.
+async function answers(){
+  const normal=bridge.timeout;
+  let ping;
+  bridge.timeout=8000;
+  try{ping=bridge.invokeTool('query_runtime_node',{node_path:'/root'});}finally{bridge.timeout=normal;}
+  try{await ping;return true;}catch(e){return !/timed out|disconnect|not connected/i.test(String(e.message??e));}
+}
+// The debugger has to work while a measurement waits for a stopped game.
+// Stopping the scene waits too, but only as long as the game still runs.
+async function turn({key,provider}){
+  if(key==='status'||provider==='dap'&&!['debug_launch','debug_attach'].includes(key))return;
+  while(scenarioRunning){
+    if(key==='stop_scene'&&!await answers())return;
+    await (key==='stop_scene'?Promise.race([idle,sleep(1000)]):idle);
+  }
+}
 function operations(key,list){
   const short=(name,args)=>{
     const row=catalog.entries.get(name)??catalog.entries.get('live_'+name)??catalog.byKey.get(String(name).replace(/^live_/,''));
@@ -484,12 +525,12 @@ async function executeLive(name,args,exe,nested) {
     name=row.tool.name;
     if(!row.validate(args))throw Error(name+' '+JSON.stringify(row.validate.errors));
     let result;
-    if(!nested && name!=='live_status') while(scenarioRunning)await idle;
+    if(!nested)await turn(row);
     if(batches.has(row.key)&&Array.isArray(args.operations))args={...args,operations:operations(row.key,args.operations)};
     if(name==='live_open') result=await open(args,exe);
     else if(name==='live_status') result={
       ...(bridge?.getStatus()??{connected:false,runtimeConnected:false}),
-      editorRunning:attached?!!bridge?.isConnected():!!editor && editor.exitCode===null && editor.signalCode===null,attached:!!attached,
+      editorRunning:attached?!!bridge?.isConnected():alive(editor),attached:!!attached,
       editorExitCode:editor?.exitCode??null,editorSignal:editor?.signalCode??null,
       ...(args.projectPath?{doctor:(await import('./doctor.js')).inspect(exe,args.projectPath)}:{})
     };
@@ -544,6 +585,17 @@ async function executeLive(name,args,exe,nested) {
           if(!result.restored) throw Error('Could not restore all settings. Restart the game.');
           result.diff=await bridge.invokeTool('compare_screenshots',{__proof:proof,baseline:result.baseline.image,current:result.variant.image,diff_output:'res://.godot/live-frames/'+randomUUID()+'.png'});
         },nested);
+      } else if(tool==='repro_record'){
+        // The recording starts before the game connects. Without this wait the
+        // first input is refused. A recording also replaces a running game.
+        const old=bridge.runtime?.ws;
+        result=await services.call(row,args,studioRoot,dispatch);
+        const connected=()=>bridge.isRuntimeConnected()&&bridge.runtime.ws!==old;
+        if(result?.ok!==false){
+          for(let i=0;i<200&&!connected();i++)await sleep(100);
+          result.runtime_connected=connected();
+          if(!result.runtime_connected)result.hint='The game records, but does not answer yet. Poll live_status until runtimeConnected before sending input.';
+        }
       } else result=await services.call(row,['take_screenshot','compare_screenshots','run_scene'].includes(tool)?params:args,studioRoot,dispatch);
       // The game closes its connection a moment later. Without this wait the
       // next run_scene takes the old connection for the new game.

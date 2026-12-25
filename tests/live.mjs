@@ -52,8 +52,8 @@ try {
   await call('live_open',{projectPath:root,scene},true);
   const state=await call('live_open',{projectPath:root,scene,install:true});
   if(process.env.TEST_V1_ADDON){
-    assert(['runtime/mcp_runtime.gd','runtime/studio.gd','pro/workbench.gd'].some(f=>fs.existsSync(state.backup+'.original/'+f)));
-    assert.equal(fs.readFileSync(join(root,'addons/godot_mcp/.live-version'),'utf8'),'live-probe-1.3.0-v10');
+    assert(['runtime/mcp_runtime.gd','runtime/studio.gd','pro/workbench.gd','pro/watch.gd'].some(f=>fs.existsSync(state.backup+'.original/'+f)));
+    assert.equal(fs.readFileSync(join(root,'addons/godot_mcp/.live-version'),'utf8'),'live-probe-1.3.0-v11');
   }
   assert.equal(fs.readFileSync(state.backup,'utf8'),fs.readFileSync(join(tests,'fixture/project.godot'),'utf8'));
   await sleep(2200);

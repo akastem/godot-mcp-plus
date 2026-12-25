@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import * as families from './families.mjs';
 const base=resolve('build/qa');
 fs.mkdirSync(base,{recursive:true});
-const root=fs.mkdtempSync(join(base,'coverage-'));
+const root=fs.mkdtempSync(join(base,'coverage-in-a-folder-with-a-long-name-'));
 console.log('PROJECT',root);
 const scene='res://lab.tscn',path='res://lab.gd';
 const file=p=>join(root,p);
@@ -280,8 +280,8 @@ try{
  await call('stop_scene');await sleep(1000);
  await group('repro',async()=>{
    const name='regression';
-   await call('repro_record',{name,scene,checks:[{node_path:'/root/Lab',property:'moves',when:'end',value:2}]});
-   await sleep(420);
+   // Input right after the answer: the command waits for the game.
+   assert.equal((await call('repro_record',{name,scene,checks:[{node_path:'/root/Lab',property:'moves',when:'end',value:2}]})).runtime_connected,true);
    await call('send_input',{event:{type:'key',key:'Right',pressed:true}});
    await call('send_input',{event:{type:'key',key:'Right',pressed:false}});
    assert((await call('repro_finish',{name,headless:true})).confirmed);
