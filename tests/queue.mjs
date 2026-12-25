@@ -22,6 +22,18 @@ try{
     {tool:'live_add_node',args:{scene_path:scene,node_name:'QueueNode',node_type:'Node3D'}},
     {tool:'set_node_properties',args:{scene_path:scene,node_path:'QueueNode',properties:{visible:false}}}],stop_on_error:true}}});
   assert(!built.isError,built.content[0].text);
+  // Merged commands take both forms, former names keep working.
+  const mesh=(await call('find_nodes',{scene_path:scene,node_type:'MeshInstance3D'})).matches?.[0]?.node_path;
+  assert(mesh,'no mesh in the fixture');
+  await call('set_node_groups',{scene_path:scene,node_path:mesh,groups:['queue']});
+  for(const name of ['find_nodes','find_nodes_in_group'])
+    assert(JSON.stringify(await call(name,{scene_path:scene,group:'queue'})).includes(mesh),name);
+  await call('set_material',{scene_path:scene,node_path:mesh,material_type:'StandardMaterial3D',material_params:{roughness:.4}});
+  await call('set_material',{scene_path:scene,node_path:mesh,metallic:.8});
+  await call('set_material_3d',{scene_path:scene,node_path:mesh,roughness:.2});
+  assert.deepEqual(await call('get_collision_info'),await call('get_collision_layers'));
+  const mixed=await call('batch_execute',{operations:[{tool:'live_find_nodes',args:{scene_path:scene,group:'queue'}},{tool:'live_set_material',args:{scene_path:scene,node_path:mesh,metallic:.5}}],stop_on_error:true});
+  assert(JSON.stringify(mixed).includes(mesh)&&!JSON.stringify(mixed).includes('"ok":false'),JSON.stringify(mixed).slice(0,600));
   await call('save_scene');
   await call('run_scene',{scene});
   const order=[];

@@ -40,8 +40,8 @@ const list=async()=> (await client.listTools()).tools;
 await client.connect(transport);
 try{
  const base=await list();
- assert.equal(base.length,109);
- assert.equal(base.filter(t=>t.name.startsWith('live_')).length,92);
+ assert.equal(base.length,108);
+ assert.equal(base.filter(t=>t.name.startsWith('live_')).length,91);
  const groups=(await call('catalog_groups')).groups.map(g=>g.group);
  for(const group of groups){
    await call('catalog_groups',{action:'enable',groups:[group]});
@@ -54,7 +54,7 @@ try{
  const full=await list();
  const published=new Map(full.map(t=>[t.name,t]));
  assert.equal(published.size,full.length);
- assert.equal(full.length,326);
+ assert.equal(full.length,323);
  // Hints drive permissions and parallel calls in clients. Texts may only name real tools.
  const known=new Set([...full.map(t=>t.name),...allTools.map(t=>t.name)]);
  for(const t of [...full,...base]){
@@ -87,8 +87,8 @@ try{
    rows.push([key,r.tool.name,status,r.group,r.provider,target,Object.keys(t.inputSchema.properties??{}).join(', '),r.tool.description.split('. ')[0]]);
  }
  assert.equal(rows.length,231);
- assert.equal(rows.filter(r=>r[2]!=='existing').length,199);
- assert.equal(rows.filter(r=>r[2]==='merged').length,6);
+ assert.equal(rows.filter(r=>r[2]!=='existing').length,200);
+ assert.equal(rows.filter(r=>r[2]==='merged').length,9);
  const supplemental=[];
  for(const t of full){
    assert(t.description.length>0&&t.inputSchema.type==='object',t.name);
@@ -118,7 +118,7 @@ try{
  const render=(header,data)=>[header,header.map(()=>'---'),...data].map(fields=>'| '+fields.map(v=>v.replaceAll('|','\\|').replaceAll('\n',' ')).join(' | ')+' |').join('\n');
  const report=['# godot-mcp-plus: реестр инструментов','',
   'Проверка tools/list и маршрутов по установленному godot-mcp-bridge 1.3.0. Это статическая сверка обработчиков и тест публикации, а не прогон каждой игровой операции.',
-  '', 'В исходном списке 106 команд. В Bridge 231, из них 32 ранее подключены и 199 разобраны при расширении. Шесть объединены. С дополнительными операциями и управлением группами всего '+full.length+' уникальных имён. Codex получает полный список сразу, обычный стартовый набор содержит '+base.length+' команд.',
+  '', 'В исходном списке 106 команд. В Bridge 231, из них 32 ранее подключены и 199 разобраны при расширении. Девять объединены. С дополнительными операциями и управлением группами всего '+full.length+' уникальных имён. Codex получает полный список сразу, обычный стартовый набор содержит '+base.length+' команд.',
   '', '## Bridge', '', 'existing — исходный адаптер, added — новая команда, renamed — уточнено имя, merged — форма вызова объединена. Для dual показаны оба обработчика. В столбце действия приведены описания канонических команд Studio. Для встроенных инструментов указаны точки объявления или диспетчеризации.',
   '',render(['Bridge','Studio','Решение','Группа','Канал','Исходник','Параметры Bridge','Действие'],rows),
   '','## Остальные операции','',render(['Studio','Группа','Исходник','Действие'],supplemental),''].join('\n');

@@ -45,7 +45,7 @@ const editor={scene_path:scene,node_path:'View'};
 const screenshot=id=>call('live_take_screenshot',{save_to:'res://.godot/'+id+'.png'});
 try {
   const {tools}=await client.listTools();
-  assert.equal(tools.filter(t=>t.name.startsWith('live_')).length,92);
+  assert.equal(tools.filter(t=>t.name.startsWith('live_')).length,91);
   console.log('TOOLS',tools.length);
   assert((await call('get_godot_version')).includes('4.'));
   await call('live_camera',{},true);

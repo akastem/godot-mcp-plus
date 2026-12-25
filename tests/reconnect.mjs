@@ -16,7 +16,7 @@ for(const line of fs.readFileSync('CATALOG.md','utf8').split(/\r?\n/)){
  const [,first,second]=line.split('|').map(f=>f.trim());
  expected.add(second.startsWith('live_')?second:first);
 }
-assert.equal(expected.size,326);
+assert.equal(expected.size,323);
 let previous;
 for(let session=1;session<=2;session++){
  const client=new Client({name:'codex-studio-reconnect',version:'1'},{capabilities:{}});
@@ -30,17 +30,17 @@ for(let session=1;session<=2;session++){
    }
    const initial=await groups();
    const base=(await client.listTools()).tools;
-   assert.equal(base.length,326);
-   assert.equal(initial.published,326);
+   assert.equal(base.length,323);
+   assert.equal(initial.published,323);
    assert.deepEqual(new Set(base.map(t=>t.name)),expected);
    const compact=await groups({action:'disable',groups:['all']});
-   assert(compact.published<326);
-   assert.equal((await groups({action:'reset'})).published,326);
-   assert.equal(initial.total,326);
+   assert(compact.published<323);
+   assert.equal((await groups({action:'reset'})).published,323);
+   assert.equal(initial.total,323);
    const full=await groups({action:'enable',groups:['all']});
    const tools=(await client.listTools()).tools;
-   assert.equal(full.published,326);
-   assert.equal(tools.length,326);
+   assert.equal(full.published,323);
+   assert.equal(tools.length,323);
    assert.deepEqual(new Set(tools.map(t=>t.name)),expected);
    for(const t of tools){
      assert(t.description && t.inputSchema.type==='object',t.name);

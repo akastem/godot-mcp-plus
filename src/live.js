@@ -370,12 +370,13 @@ async function measure(run,nested){
   try{return await run();}finally{scenarioRunning--;done();}
 }
 function operations(key,list){
-  const short=name=>{
-    const row=catalog.entries.get(name)??catalog.byKey.get(String(name).replace(/^live_/,''));
+  const short=(name,args)=>{
+    const row=catalog.entries.get(name)??catalog.entries.get('live_'+name)??catalog.byKey.get(String(name).replace(/^live_/,''));
+    if(key!=='batch_scene_edit'&&row?.singular?.validate(args))return row.singular.key;
     return !row||catalog.byKey.has(String(name).replace(/^live_/,''))?String(name).replace(/^live_/,''):row.key;
   };
   const field=key==='batch_scene_edit'?'op':'tool';
-  return list.map(o=>typeof o?.[field]==='string'?{...o,[field]:short(o[field])}:o);
+  return list.map(o=>typeof o?.[field]==='string'?{...o,[field]:short(o[field],o.args??{})}:o);
 }
 export function callLive(name,args,exe) {return executeLive(name,args,exe,false);}
 async function executeLive(name,args,exe,nested) {
