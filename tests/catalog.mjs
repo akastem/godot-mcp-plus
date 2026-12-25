@@ -55,6 +55,15 @@ try{
  const published=new Map(full.map(t=>[t.name,t]));
  assert.equal(published.size,full.length);
  assert.equal(full.length,326);
+ // Hints drive permissions and parallel calls in clients. Texts may only name real tools.
+ const known=new Set([...full.map(t=>t.name),...allTools.map(t=>t.name)]);
+ for(const t of [...full,...base]){
+   assert.equal(typeof t.annotations?.readOnlyHint,'boolean',t.name+' has no annotations');
+   assert(!['oneOf','anyOf','allOf'].some(k=>k in t.inputSchema),t.name+' has a combinator at the top level');
+   const text=JSON.stringify([t.description,t.inputSchema]);
+   for(const [word] of text.matchAll(/\blive_[a-z0-9_]+\b/g))assert(known.has(word)||/_$/.test(word),t.name+' mentions '+word);
+   assert(!/get_guide|enable_toolset|find_tools|get_godot_status/.test(text),t.name+' mentions a tool that is not published');
+ }
  const cached=new Client({name:'codex',version:'1'},{capabilities:{}});
  await cached.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env,GODOT_PLUS_CATALOG:''},stderr:'pipe'}));
  try{

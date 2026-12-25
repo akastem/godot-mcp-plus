@@ -1,6 +1,6 @@
 // Deliberately import only the transport and schemas. No HTTP proxy, port
 // takeover, global configuration change or competing stdio server.
-import { createCatalog,watchFields } from './catalog.js';
+import { createCatalog,watchFields,batches } from './catalog.js';
 import { setting } from './version.js';
 import { editorServices } from './services.js';
 import { installWorkbench } from './addon.js';
@@ -53,10 +53,7 @@ export const liveTools = [
   }),
   custom('performance','Sample real game frame times, FPS, draw calls, rendering primitives and static MeshInstance3D source triangle count. Default 60 frames.',{frames:{type:'integer',minimum:2,maximum:600}}),
   custom('intersections','Check a running 3D subtree for actual physics overlaps and triangle surface intersections. Read truncation and skipped lists. Paths relative to current scene.',{node_path:str,max_edge_tests:{type:'integer',minimum:1,maximum:500000}}),
-  ...allTools.filter(t=>exposed.has(t.name)).map(t=>({
-    name:'live_'+t.name, inputSchema:t.inputSchema,
-    description:('After live_open. '+t.description).replace(/\b[a-z]+(?:_[a-z]+)+\b/g,s=>exposed.has(s)?'live_'+s:s)
-  }))
+  ...allTools.filter(t=>exposed.has(t.name)).map(t=>({...structuredClone(t),name:'live_'+t.name,description:'After live_open. '+t.description}))
 ];
 export const catalog=createCatalog(liveTools);
 const fxNames=runtimeFX.map(t=>t.name.slice(5));
@@ -360,7 +357,26 @@ function dispatch(tool,params){
   if(tool.startsWith('workbench.')||tool==='watch'||tool==='run_gut_tests')bridge.timeout=660000;
   try{return bridge.invokeTool(tool,params);}finally{bridge.timeout=normal;}
 }
+// Measurements own the game while they run. Clients call read-only tools in
+// parallel, so later calls wait here instead of failing.
 let scenarioRunning=0;
+let release,idle=Promise.resolve();
+async function measure(run,nested){
+  if(nested)return run();
+  while(scenarioRunning)await idle;
+  scenarioRunning++;
+  idle=new Promise(ok=>{release=ok;});
+  const done=release;
+  try{return await run();}finally{scenarioRunning--;done();}
+}
+function operations(key,list){
+  const short=name=>{
+    const row=catalog.entries.get(name)??catalog.byKey.get(String(name).replace(/^live_/,''));
+    return !row||catalog.byKey.has(String(name).replace(/^live_/,''))?String(name).replace(/^live_/,''):row.key;
+  };
+  const field=key==='batch_scene_edit'?'op':'tool';
+  return list.map(o=>typeof o?.[field]==='string'?{...o,[field]:short(o[field])}:o);
+}
 export function callLive(name,args,exe) {return executeLive(name,args,exe,false);}
 async function executeLive(name,args,exe,nested) {
   try {
@@ -373,7 +389,8 @@ async function executeLive(name,args,exe,nested) {
     name=row.tool.name;
     if(!row.validate(args))throw Error(name+' '+JSON.stringify(row.validate.errors));
     let result;
-    if(!nested && scenarioRunning && name!=='live_status') throw Error('Wait for the current live measurement to finish.');
+    if(!nested && name!=='live_status') while(scenarioRunning)await idle;
+    if(batches.has(row.key)&&Array.isArray(args.operations))args={...args,operations:operations(row.key,args.operations)};
     if(name==='live_open') result=await open(args,exe);
     else if(name==='live_status') result={
       ...(bridge?.getStatus()??{connected:false,runtimeConnected:false}),
@@ -381,8 +398,7 @@ async function executeLive(name,args,exe,nested) {
       editorExitCode:editor?.exitCode??null,editorSignal:editor?.signalCode??null
     };
     else if(studioTools.some(t=>t.name===name)){
-      scenarioRunning++;
-      try{
+      await measure(async()=>{
         result=await studioCall(name.slice(5),args,{
           root:studioRoot,names:[...catalog.entries.keys()],ready:bridge?.isRuntimeConnected(),
           invoke:(op,options)=>bridge.invokeTool('studio',{op,options,__proof:proof}),
@@ -398,21 +414,19 @@ async function executeLive(name,args,exe,nested) {
             return bridge.invokeTool(tool,{...params,inline_heatmap:false,__proof:proof});
           }
         });
-      } finally {scenarioRunning--;}
+      },nested);
     }
     else if(shaderTools.some(t=>t.name===name)){
-      scenarioRunning++;
-      try {
+      await measure(async()=>{
         result=await shaderCall(name,args,payload=>{
           if(!bridge?.isRuntimeConnected())throw Error('Start live_run_scene first.');
           return bridge.invokeTool('shader_lab',{...payload,__proof:proof});
         });
-      } finally {scenarioRunning--;}
+      },nested);
     }
     else if(name==='live_scenario') {
       if(!bridge?.isRuntimeConnected()) throw Error('Start live_run_scene first.');
-      scenarioRunning++;
-      try { result=await scenario(args); } finally { scenarioRunning--; }
+      await measure(async()=>{ result=await scenario(args); },nested);
     }
     else {
       if(!bridge?.isConnected()) throw Error('Call live_open first.');
@@ -425,17 +439,15 @@ async function executeLive(name,args,exe,nested) {
       }
       if(tool==='compare_screenshots') params.return_base64??=!!params.diff_output;
       if(['take_screenshot','compare_screenshots','render_scene_preview'].includes(tool))for(const field of ['save_to','diff_output']) if(params[field] && (!/^res:\/\/[^:\\]+\.png$/i.test(params[field]) || params[field].split('/').includes('..'))) throw Error('Expected res:// PNG destination');
-      if(tool==='flicker'){
+      if(['flicker','gpu_profile','performance'].includes(tool)){
         if('_samples' in args)throw Error('Use live_motion_analyze for mesh tracking');
-        scenarioRunning++;
-        try { result=await bridge.invokeTool(tool,params); } finally { scenarioRunning--; }
+        await measure(async()=>{ result=await bridge.invokeTool(tool,params); },nested);
       } else if(tool==='fx_compare'){
-        scenarioRunning++;
-        try {
+        await measure(async()=>{
           result=await bridge.invokeTool(tool,params);
           if(!result.restored) throw Error('Could not restore all settings. Restart the game.');
           result.diff=await bridge.invokeTool('compare_screenshots',{__proof:proof,baseline:result.baseline.image,current:result.variant.image,diff_output:'res://.godot/live-frames/'+randomUUID()+'.png'});
-        } finally { scenarioRunning--; }
+        },nested);
       } else result=await services.call(row,['take_screenshot','compare_screenshots','run_scene'].includes(tool)?params:args,studioRoot,dispatch);
     }
     const image=result?.base64_png??result?.diff_base64_png;

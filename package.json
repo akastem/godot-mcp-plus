@@ -23,6 +23,8 @@
     "build/lighting.js",
     "build/studio.js",
     "build/shader_lab.js",
+    "build/version.js",
+    "build/annotations.js",
     "build/scripts",
     "build/BRIDGE-LICENSE.txt",
     "VERIFICATION.md",
@@ -34,7 +36,7 @@
   "scripts": {
     "build": "tsc && node scripts/build.js",
     "audit": "npm run build && node tests/catalog.mjs --write",
-    "test": "npm run build && node tests/catalog.mjs",
+    "test": "npm run build && node tests/catalog.mjs && node tests/batch.mjs",
     "test:writes": "node tests/write_projects.mjs",
     "test:leaks": "node tests/debug_cleanup.mjs 0 1 4 20",
     "test:godot": "node tests/coverage.mjs",
