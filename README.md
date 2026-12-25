@@ -22,6 +22,32 @@ An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant work 
 
 323 commands in total. Clients see 108 by default, or 11 in the [compact mode](#how-many-commands-the-client-sees), and find the rest by search.
 
+## Why another Godot MCP server?
+
+A player walked into a cabin and turned to face the bed. The game still offered to close the door behind them, and pressing the key closed it.
+
+An assistant could find the code and suggest a fix. We wanted it to walk into the cabin, reproduce the bug, prove that the fix works and repeat the same check after the next change. The servers we tried could edit scenes, press keys and take screenshots, but we still had to recreate the conditions by hand or write a script for every test. After doing that in several projects we turned those scripts into commands.
+
+Three problems shaped them:
+
+| Problem | What we learned | What the server does |
+|---|---|---|
+| **A screenshot misses a visual bug.** Embers in a stove looked fine in still images and shimmered when the player turned. | Freeze the animation and repeat the same camera turn before and after the fix. | [Measures flicker](docs/LABS.md#picture), traces a pixel to its surface, tests possible causes one at a time and [compares shaders](docs/SHADER_LAB.md) on the real object. |
+| **The obvious suspect is not the cause.** The game slowed down in a blizzard, but hiding the snow barely changed the frame time. The cost was in the shadows of large terrain meshes. | Measure each part separately before changing anything. | [Isolates groups of objects](docs/LABS.md#cost), counts geometry in the shadow passes, compares shadow modes and restores the settings. |
+| **A fix hides the symptom.** Without the prompt the cabin looks right, but the key may still close the door. | Check the picture and the game logic together. | [Replays input and checks the result](#play-and-check-in-one-call). With a [small adapter](docs/LABS.md#game-animation-sound) in your project it also asks the game which action is available. |
+
+### Is it the right one for you?
+
+Several Godot servers can edit scenes, control the game, debug or run tests. Choose this one if you want:
+
+- **Proof, not only a patch.** Reproduce a bug, stop on the exact physics frame, fix it and [replay the recording](docs/GUIDE.md#tests) in a fresh process.
+- **Answers about the picture and the frame time.** Flicker, z-fighting, shadows, overdraw, light levels and shader cost are measured in the running game.
+- **One server for the whole loop.** Editor, game, debugger, language server, GUT and gdUnit4 share one connection to your client.
+- **Changes you can take back.** Undo in the editor, temporary changes in the game, [file checkpoints](docs/GUIDE.md#files-and-references) that keep your own later edits.
+- **Free and open source.** All commands are under the MIT license, there is no paid edition.
+
+A smaller server may suit you better if you only need to edit scenes and run the project, or do not want an addon in the project. We test on Windows with Godot 4.8, see [what is not tested yet](#tested-with).
+
 ## Install
 
 You need [Node.js](https://nodejs.org) 18.19 or newer and [Godot](https://godotengine.org/download) 4.
@@ -255,7 +281,7 @@ The editor, the game and the server talk over `127.0.0.1` on a random port with 
 
 ## Tested with
 
-Every command was called at least once on Windows 11 with Godot 4.8, see the [check table](docs/VERIFICATION.md). Not tested yet: the editor on Linux and macOS, C# projects in the .NET edition of Godot 4.8, a full game export.
+Every command was called at least once on Windows 11 with Godot 4.8, see the [check table](docs/VERIFICATION.md). The commands that work without an open editor are also tested on Linux on every push. Not tested yet: the editor on Linux and macOS, C# projects in the .NET edition of Godot 4.8, a full game export.
 
 ## Documentation
 
