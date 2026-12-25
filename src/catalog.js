@@ -1,6 +1,7 @@
 import {allTools,toolsetOf} from 'godot-mcp-bridge/dist/tools/index.js';
 import {RUNTIME_ONLY_TOOLS} from 'godot-mcp-bridge/dist/godot-bridge.js';
 import Ajv from 'ajv';
+import {setting} from './version.js';
 
 const s={type:'string'}, n={type:'number'}, b={type:'boolean'}, o={type:'object'};
 const list=items=>({type:'array',items});
@@ -119,9 +120,9 @@ export function createCatalog(original){
 }
 
 const controls=[
-  ['studio_groups','List groups, enable or disable groups for this session. Use all to select every group or reset for the original surface.',{action:choice('list','enable','disable','reset'),groups:list(s)}],
-  ['studio_find','Search all commands, including hidden groups. Supply an exact name to retrieve its input schema.',{query:s,group:s,limit:{type:'integer',minimum:1,maximum:400}}],
-  ['studio_call','Invoke a registered live tool by name even when the client caches tools/list. Prefix standalone. for CLI operations.',{name:s,args:o},['name']]
+  ['catalog_groups','List groups, enable or disable groups for this session. Use all to select every group or reset for the original surface.',{action:choice('list','enable','disable','reset'),groups:list(s)}],
+  ['catalog_find','Search all commands, including hidden groups. Supply an exact name to retrieve its input schema.',{query:s,group:s,limit:{type:'integer',minimum:1,maximum:400}}],
+  ['catalog_call','Invoke a registered live tool by name even when the client caches tools/list. Prefix standalone. for CLI operations.',{name:s,args:o},['name']]
 ].map(([name,description,fields,required])=>({name,description,inputSchema:schema(fields,required)}));
 export function publication(catalog,legacy,notify){
   const rows=[...catalog.entries.values()];
@@ -142,14 +143,15 @@ export function publication(catalog,legacy,notify){
     hidden.clear();
     if(startFull)for(const group of groups)enabled.add(group);
   }
-  function initialize(client,mode=process.env.GODOT_STUDIO_CATALOG){
+  function initialize(client,mode=setting('CATALOG')){
     startFull=mode==='all'||(!mode&&/\bcodex(?:\b|_)/i.test(client));
     reset();
   }
   return {list,initialize,async route(name,args,call){
+    name=name.replace(/^studio_(groups|find|call)$/,'catalog_$1');
     const validate=validators.get(name);
     if(validate&&!validate(args))throw Error(ajv.errorsText(validate.errors));
-    if(name==='studio_groups'){
+    if(name==='catalog_groups'){
       const requested=args.groups??[];
       for(const g of requested)if(g!=='all'&&!groups.includes(g))throw Error('Unknown group '+g);
       if(args.action==='reset')reset();
@@ -158,7 +160,7 @@ export function publication(catalog,legacy,notify){
       if(args.action&&args.action!=='list')await notify();
       return describe();
     }
-    if(name==='studio_find'){
+    if(name==='catalog_find'){
       const q=(args.query??'').toLowerCase();
       const resolved=catalog.entries.get('live_'+q.replace(/^live_/,''))??catalog.byKey.get(q.replace(/^live_/,''));
       const matches=[...rows.map(r=>({...r.tool,group:r.group,provider:r.provider,visible:visible(r)})),
@@ -168,7 +170,7 @@ export function publication(catalog,legacy,notify){
       return {total:matches.length,tools:matches.slice(0,args.limit??30).map(t=>resolved||t.name===q?t:{...t,inputSchema:undefined,description:t.description.slice(0,155)})};
     }
     if(handlers.has(name))return handlers.get(name)(args);
-    if(name==='studio_call'){
+    if(name==='catalog_call'){
       if(args.name.startsWith('standalone.')){
         const handler=handlers.get(args.name.slice(11));
         if(!handler)throw Error('Unknown standalone tool');

@@ -111,11 +111,11 @@ async function group(label,fn){
 const live={scene_path:scene};
 try{
  const before=(await client.listTools()).tools;
- await call('studio_groups',{action:'enable',groups:['all']});
+ await call('catalog_groups',{action:'enable',groups:['all']});
  const tools=(await client.listTools()).tools;
  assert(tools.length>300&&tools.length>before.length);
  assert.equal(tools.length,new Set(tools.map(t=>t.name)).size);
- await call('studio_find',{query:'gd_definition'});
+ await call('catalog_find',{query:'gd_definition'});
  await call('open',{projectPath:root,scene,install:true});
  await sleep(2600);
  await call('clear_console_log');
@@ -158,10 +158,10 @@ try{
    assert(fs.readFileSync(file('person.gd'),'utf8').includes('manual change'));
  });
  await group('aliases',async()=>{
-   const p=await call('studio_call',{name:'get_editor_performance'});
+   const p=await call('catalog_call',{name:'get_editor_performance'});
    assert.equal(p.memory_static_mb,p.memory_static/1048576);
-   assert('scene' in await call('studio_call',{name:'is_playing'}));
-   await call('studio_call',{name:'validate_script',args:{path}});
+   assert('scene' in await call('catalog_call',{name:'is_playing'}));
+   await call('catalog_call',{name:'validate_script',args:{path}});
    await call('validate_scripts',{paths:[path]});
    await call('run_scene_assertions',{...live,assertions:[{node_path:'Amber',property:'visible',expected:true}]});
    await call('run_scene_assertions',{...live,node_path:'Amber',property:'visible',expected:true});
@@ -304,9 +304,9 @@ try{
    }
    throw Error('Editor did not reconnect');
  });
- await call('studio_groups',{action:'reset'});
+ await call('catalog_groups',{action:'reset'});
  assert.equal((await client.listTools()).tools.length,before.length);
- await call('studio_call',{name:'get_project_statistics'});
+ await call('catalog_call',{name:'get_project_statistics'});
 }finally{
  fs.writeFileSync(file('.godot/finish-test'),'quit');
  await sleep(1600);

@@ -8,6 +8,7 @@
  */
 
 import { fileURLToPath } from 'url';
+import { VERSION } from './version.js';
 import { publication } from './catalog.js';
 import { catalog, callLive } from './live.js';
 import { join, dirname, basename, normalize } from 'path';
@@ -138,8 +139,8 @@ class GodotServer {
     // Initialize the MCP server
     this.server = new Server(
       {
-        name: 'godot-mcp',
-        version: '0.1.1',
+        name: 'godot-mcp-plus',
+        version: VERSION,
       },
       {
         capabilities: {

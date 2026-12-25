@@ -1,6 +1,7 @@
 // Deliberately import only the transport and schemas. No HTTP proxy, port
 // takeover, global configuration change or competing stdio server.
 import { createCatalog,watchFields } from './catalog.js';
+import { setting } from './version.js';
 import { editorServices } from './services.js';
 import { installWorkbench } from './addon.js';
 import { GodotBridge, RUNTIME_ONLY_TOOLS } from 'godot-mcp-bridge/dist/godot-bridge.js';
@@ -308,7 +309,7 @@ async function open(args,exe) {
     const fd=fs.openSync(log,'a');
     let failure;
     try {
-      editor=spawn(exe,['--editor','--path',root,...(process.env.GODOT_STUDIO_VERBOSE==='1'?['--verbose']:[]),...services.argv,...(scene?[scene]:[])],{stdio:['ignore',fd,fd],windowsHide:true,env});
+      editor=spawn(exe,['--editor','--path',root,...(setting('VERBOSE')==='1'?['--verbose']:[]),...services.argv,...(scene?[scene]:[])],{stdio:['ignore',fd,fd],windowsHide:true,env});
       editor.once('error',e=>{failure=e;});
       editor.unref();
     } finally { fs.closeSync(fd); }

@@ -96,7 +96,7 @@ tile_set = SubResource("tiles")
    return event.result??{};
  }
  try{
-    await call('studio_groups',{action:'enable',groups:['all']});
+    await call('catalog_groups',{action:'enable',groups:['all']});
     await call('open',{projectPath:root,scene:'res://qa_editor.tscn',install:true});
     await sleep(1800);
     await steps(apply,call,file);

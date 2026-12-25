@@ -1,7 +1,7 @@
 {
-  "name": "godot-mcp",
+  "name": "godot-mcp-plus",
   "version": "0.1.1",
-  "description": "MCP server for interfacing with Godot game engine. Provides tools for launching the editor, running projects, and capturing debug output.",
+  "description": "MCP server for Godot 4: live editor and running game control, render, shader and animation diagnostics, repeatable tests.",
   "keywords": [
     "godot",
     "mcp",
@@ -9,19 +9,10 @@
     "claude",
     "cline"
   ],
-  "homepage": "https://github.com/Coding-Solo/godot-mcp",
-  "bugs": {
-    "url": "https://github.com/Coding-Solo/godot-mcp/issues"
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/Coding-Solo/godot-mcp.git"
-  },
   "license": "MIT",
-  "author": "Solomon Elias <solomon@sippy.ai>",
   "type": "module",
   "bin": {
-    "godot-mcp": "./build/index.js"
+    "godot-mcp-plus": "./build/index.js"
   },
   "files": [
     "build/index.js",
@@ -34,16 +25,11 @@
     "build/shader_lab.js",
     "build/scripts",
     "build/BRIDGE-LICENSE.txt",
-    "STUDIO_V8.md",
     "VERIFICATION.md",
-    "QA_V8.md",
-    "QA_V9.md",
-    "STUDIO.md",
-    "LIVE.md",
-    "LIGHTING.md",
-    "SHADER_LAB.md",
     "CATALOG.md",
-    "vendor/pro"
+    "vendor/pro",
+    "GUIDE.md",
+    "docs"
   ],
   "scripts": {
     "build": "tsc && node scripts/build.js",
@@ -70,5 +56,8 @@
   },
   "engines": {
     "node": ">=18.19"
-  }
+  },
+  "contributors": [
+    "Solomon Elias <solomon@sippy.ai> (original godot-mcp)"
+  ]
 }

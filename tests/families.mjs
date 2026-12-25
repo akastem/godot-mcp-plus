@@ -11,7 +11,7 @@ export async function editor(call,group){
  }};
  await test(['list_dir',{root:'res://'}],['read_file',{path,max_bytes:1000}],['search_project',{query:'var moves'}],
    ['classdb_query',{class_name:'Node3D',filter:'position'}],['node_property_defaults',{node_type:'Node2D'}],
-   'get_project_settings','get_console_log','get_performance_monitors',['studio_call',{name:'get_editor_performance'}],'get_editor_activity',
+   'get_project_settings','get_console_log','get_performance_monitors',['catalog_call',{name:'get_editor_performance'}],'get_editor_activity',
    ['list_settings',{filter:'window/size/viewport'}],'get_input_map','get_collision_layers','get_collision_presets',
    'get_audio_bus_layout','list_export_presets','csharp_status','list_scripts','get_editor_selection','clear_editor_selection',
    ['get_uid',{path}],['get_scene_dependencies',live],['find_nodes_by_type',{...live,node_type:'MeshInstance3D'}],
@@ -56,7 +56,7 @@ export async function editor(call,group){
    ['select_nodes',{...live,node_paths:['Amber']}],['set_main_scene',live],
    ['update_project_settings',{settings:{'qa/mark':1}}],
    ['configure_input_map',{operation:'add',action:'qa_walk'}],['configure_input_map',{operation:'remove',action:'qa_walk'}],
-   ['setup_autoload',{operation:'add',name:'QAAgent',path:script}],['studio_call',{name:'remove_autoload',args:{name:'QAAgent'}}],
+   ['setup_autoload',{operation:'add',name:'QAAgent',path:script}],['catalog_call',{name:'remove_autoload',args:{name:'QAAgent'}}],
    ['set_resource_property',{...prop,property_name:'resource_name',value:'qa'}],['save_resource_to_file',{...prop,save_to:'res://qa/mesh.tres'}],
    ['batch_set_property',{...live,node_paths:['Amber','Mint'],property_name:'visible',value:true,dry_run:true}],
    ['set_anchor_preset',{...live,node_path:'HUD/Title',preset:'center',dry_run:true}],

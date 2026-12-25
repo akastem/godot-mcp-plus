@@ -47,7 +47,7 @@ const ab=async(label,...changes)=>{
 try{
  const {tools}=await client.listTools();
  console.log('TOOLS',tools.length);
- assert(tools.some(t=>t.name==='studio_groups'));
+ assert(tools.some(t=>t.name==='catalog_groups'));
  await call('open',{projectPath:root,scene:'res://hall.tscn',install:true});
  await sleep(2800);
  const panel={scene_path:'res://hall.tscn'};

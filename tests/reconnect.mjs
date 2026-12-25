@@ -24,7 +24,7 @@ for(let session=1;session<=2;session++){
  await client.connect(transport);
  try{
    async function groups(params={}){
-     const result=await client.callTool({name:'studio_groups',arguments:params});
+     const result=await client.callTool({name:'catalog_groups',arguments:params});
      assert(!result.isError,result.content[0].text);
      return JSON.parse(result.content[0].text);
    }

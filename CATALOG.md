@@ -1,4 +1,4 @@
-# Godot MCP Studio — реестр инструментов
+# godot-mcp-plus: реестр инструментов
 
 Проверка tools/list и маршрутов по установленному godot-mcp-bridge 1.3.0. Это статическая сверка обработчиков и тест публикации, а не прогон каждой игровой операции.
 
@@ -246,23 +246,23 @@ existing — исходный адаптер, added — новая команд�
 
 | Studio | Группа | Исходник | Действие |
 | --- | --- | --- | --- |
-| launch_editor | standalone | src/index.ts#L957 | Standalone Godot process (outside live editor). Launch Godot editor for a specific project |
-| run_project | standalone | src/index.ts#L1036 | Standalone Godot process (outside live editor). Run the Godot project and capture output |
-| get_debug_output | standalone | src/index.ts#L1140 | Standalone Godot process (outside live editor). Get the current debug output and errors |
-| stop_project | standalone | src/index.ts#L1171 | Standalone Godot process (outside live editor). Stop the currently running Godot project |
-| get_godot_version | standalone | src/index.ts#L1209 | Standalone Godot process (outside live editor). Get the installed Godot version |
-| list_projects | standalone | src/index.ts#L1250 | Standalone Godot process (outside live editor). List Godot projects in a directory |
-| get_project_info | standalone | src/index.ts#L1364 | Standalone Godot process (outside live editor). Retrieve metadata about a Godot project |
-| create_scene | standalone | src/index.ts#L1465 | Standalone Godot process (outside live editor). Create a new Godot scene file |
-| add_node | standalone | src/index.ts#L1547 | Standalone Godot process (outside live editor). Add a node to an existing scene |
-| load_sprite | standalone | src/index.ts#L1650 | Standalone Godot process (outside live editor). Load a sprite into a Sprite2D node |
-| export_mesh_library | standalone | src/index.ts#L1754 | Standalone Godot process (outside live editor). Export a scene as a MeshLibrary resource |
-| save_scene | standalone | src/index.ts#L1849 | Standalone Godot process (outside live editor). Save changes to a scene file |
-| get_uid | standalone | src/index.ts#L1948 | Standalone Godot process (outside live editor). Get the UID for a specific file in a Godot project (for Godot 4.4+) |
-| update_project_uids | standalone | src/index.ts#L2057 | Standalone Godot process (outside live editor). Update UID references in a Godot project by resaving resources (for Godot 4.4+) |
-| studio_groups | catalog | src/catalog.js#L122 | List groups, enable or disable groups for this session. Use all to select every group or reset for the original surface. |
-| studio_find | catalog | src/catalog.js#L123 | Search all commands, including hidden groups. Supply an exact name to retrieve its input schema. |
-| studio_call | catalog | src/catalog.js#L124 | Invoke a registered live tool by name even when the client caches tools/list. Prefix standalone |
+| launch_editor | standalone | src/index.ts#L958 | Standalone Godot process (outside live editor). Launch Godot editor for a specific project |
+| run_project | standalone | src/index.ts#L1037 | Standalone Godot process (outside live editor). Run the Godot project and capture output |
+| get_debug_output | standalone | src/index.ts#L1141 | Standalone Godot process (outside live editor). Get the current debug output and errors |
+| stop_project | standalone | src/index.ts#L1172 | Standalone Godot process (outside live editor). Stop the currently running Godot project |
+| get_godot_version | standalone | src/index.ts#L1210 | Standalone Godot process (outside live editor). Get the installed Godot version |
+| list_projects | standalone | src/index.ts#L1251 | Standalone Godot process (outside live editor). List Godot projects in a directory |
+| get_project_info | standalone | src/index.ts#L1365 | Standalone Godot process (outside live editor). Retrieve metadata about a Godot project |
+| create_scene | standalone | src/index.ts#L1466 | Standalone Godot process (outside live editor). Create a new Godot scene file |
+| add_node | standalone | src/index.ts#L1548 | Standalone Godot process (outside live editor). Add a node to an existing scene |
+| load_sprite | standalone | src/index.ts#L1651 | Standalone Godot process (outside live editor). Load a sprite into a Sprite2D node |
+| export_mesh_library | standalone | src/index.ts#L1755 | Standalone Godot process (outside live editor). Export a scene as a MeshLibrary resource |
+| save_scene | standalone | src/index.ts#L1850 | Standalone Godot process (outside live editor). Save changes to a scene file |
+| get_uid | standalone | src/index.ts#L1949 | Standalone Godot process (outside live editor). Get the UID for a specific file in a Godot project (for Godot 4.4+) |
+| update_project_uids | standalone | src/index.ts#L2058 | Standalone Godot process (outside live editor). Update UID references in a Godot project by resaving resources (for Godot 4.4+) |
+| catalog_groups | catalog | src/catalog.js#L123 | List groups, enable or disable groups for this session. Use all to select every group or reset for the original surface. |
+| catalog_find | catalog | src/catalog.js#L124 | Search all commands, including hidden groups. Supply an exact name to retrieve its input schema. |
+| catalog_call | catalog | src/catalog.js#L125 | Invoke a registered live tool by name even when the client caches tools/list. Prefix standalone |
 | live_pixel_inspect | studio | src/studio.js#L26 | Read display color and intersect mesh triangles behind a screen pixel. Ignores alpha, vertex deformation, UI and particles. |
 | live_render_debug | studio | src/studio.js#L27 | Capture a diagnostic viewport. Reflections is a probe cluster view, ssr_delta isolates screen reflections by comparison. |
 | live_z_fighting_scan | studio | src/studio.js#L28 | Sample coincident, nearly parallel triangle hits in screen region. Use paths to restrict mesh geometry. |
@@ -317,12 +317,12 @@ existing — исходный адаптер, added — новая команд�
 | live_gpu_profile | studio | src/studio.js#L100 | Running game. Measure viewport CPU and GPU render times in milliseconds after warmup |
 | live_fx_compare | studio | src/lighting.js#L30 | Running game. Profile, capture, temporarily change visual parameters, profile, capture, restore and pixel-diff the pair |
 | live_light_ray | studio | src/lighting.js#L31 | Running game. Trace a segment against shadow-casting static mesh triangles, no physics collider required |
-| live_open | studio | src/live.js#L37 | Launch a trusted Godot 4 project in an isolated live editor session. Close any other editor for that project first |
+| live_open | studio | src/live.js#L38 | Launch a trusted Godot 4 project in an isolated live editor session. Close any other editor for that project first |
 | live_status | studio | src/studio.js#L61 | Check this server’s editor and runtime connections, project path and editor process exit status. |
 | live_scenario | studio | src/studio.js#L131 | On a running game: capture a baseline, replay frame-indexed live_send_input events, wait, capture and compare, then assert optional node properties and pixel thresholds. Returns a failed MCP result if an assertion fails. |
-| live_camera | studio | src/live.js#L50 | Move the running game Camera3D by absolute world position, look_at and/or fov in degrees. Defaults to active camera |
+| live_camera | studio | src/live.js#L51 | Move the running game Camera3D by absolute world position, look_at and/or fov in degrees. Defaults to active camera |
 | live_performance | studio | src/studio.js#L100 | Sample real game frame times, FPS, draw calls, rendering primitives and static MeshInstance3D source triangle count. Default 60 frames. |
-| live_intersections | studio | src/live.js#L54 | Check a running 3D subtree for actual physics overlaps and triangle surface intersections. Read truncation and skipped lists |
+| live_intersections | studio | src/live.js#L55 | Check a running 3D subtree for actual physics overlaps and triangle surface intersections. Read truncation and skipped lists |
 | live_wait_for_import | editor | vendor/pro/commands/resource_commands.gd#L13 | Wait for the current source versions, import outputs and idle editor. Pass paths, optionally async=true, then poll with job_id. |
 | live_get_unsaved_state | editor | vendor/pro/commands/editor_commands.gd#L27 | List unsaved scenes, scripts and resources. |
 | live_get_editor_camera | editor | vendor/pro/commands/editor_commands.gd#L24 | Read the 3D editor viewport, distinct from the running game. |

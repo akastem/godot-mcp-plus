@@ -2,7 +2,7 @@
 
 В таблице указаны номер вызова в JSON (с единицы) и сценарий из tests. Учитываются вызовы с ответом MCP без ошибки транспорта. dry_run означает предварительную проверку, expected refusal — проверку отказа, running и started — промежуточный статус. Содержательные утверждения находятся в соответствующих тестах. Один вызов не проверяет все параметры.
 
-В 30 строках write + reload подтверждает дополнительную запись на копии и проверку результата новым процессом Godot. См. [QA v9](QA_V9.md).
+В 30 строках write + reload подтверждает дополнительную запись на копии и проверку результата новым процессом Godot. См. [QA v9](docs/history/QA_V9.md).
 
 | Bridge | Studio | Набор и вызов |
 |---|---|---|
@@ -326,9 +326,9 @@
 | live_run_smoke_test | coverage #272 response |
 | live_watch | coverage #263 response |
 | live_project_audit | coverage #32 response |
-| studio_groups | coverage #1 |
-| studio_find | coverage #2 |
-| studio_call | coverage #24 |
+| catalog_groups | coverage #1 |
+| catalog_find | coverage #2 |
+| catalog_call | coverage #24 |
 | get_godot_version | standalone #1 |
 | list_projects | standalone #2 |
 | get_project_info | standalone #3 |

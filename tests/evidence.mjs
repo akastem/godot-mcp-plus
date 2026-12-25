@@ -14,11 +14,11 @@ for(const [i,trace] of traces.entries()){
   for(const [j,row] of trace.entries()){
     if(row.error||row.expectError||row.failed)continue;
     const args=row.a??row.args??{};
-    const name=i===0?(row.t==='studio_call'?args.name:row.t):i===4?'shader_'+row.tool:row.name??row.tool;
+    const name=i===0?(row.t==='catalog_call'?args.name:row.t):i===4?'shader_'+row.tool:row.name??row.tool;
     const key=name.replace(/^live_/,'');
     const entry=catalog.byKey.get(key)??catalog.entries.get('live_'+key);
     if(!entry)continue;
-    const input=row.t==='studio_call'?args.args??{}:args;
+    const input=row.t==='catalog_call'?args.args??{}:args;
     const actual=entry.singular?.validate(input)?entry.singular.key:key===entry.key||catalog.byKey.has(key)?key:entry.key;
     const result=row.d??row.body??row.data;
     const kind=input.dry_run?'dry_run':result?.status??(result?.all_ok===false?'expected refusal':result?.passed===false?'negative check':'response');
@@ -48,7 +48,7 @@ console.log({commands:rows.length,missing,live:live.length,otherMissing:[...cata
 assert.deepEqual(missing,[]);
 assert.equal(live.length,catalog.entries.size);
 const other=live.filter(r=>!allTools.some(t=>t.name===r.key)).map(r=>[r.tool.name,used.get(r.key).join(', ')]);
-for(const name of ['studio_groups','studio_find','studio_call']){
+for(const name of ['catalog_groups','catalog_find','catalog_call']){
  const pos=traces[0].findIndex(x=>!x.error&&x.t===name);
  assert(pos>=0,name);
  other.push([name,'coverage #'+(pos+1)]);
@@ -56,7 +56,7 @@ for(const name of ['studio_groups','studio_find','studio_call']){
 cli.forEach(({name},i)=>other.push([name,'standalone #'+(i+1)]));
 const lines=['# Проверки Studio и Bridge в Godot 4.7.2','',
  'В таблице указаны номер вызова в JSON (с единицы) и сценарий из tests. Учитываются вызовы с ответом MCP без ошибки транспорта. dry_run означает предварительную проверку, expected refusal — проверку отказа, running и started — промежуточный статус. Содержательные утверждения находятся в соответствующих тестах. Один вызов не проверяет все параметры.',
- ...(writes.length?['','В 30 строках write + reload подтверждает дополнительную запись на копии и проверку результата новым процессом Godot. См. [QA v9](QA_V9.md).']:[]),
+ ...(writes.length?['','В 30 строках write + reload подтверждает дополнительную запись на копии и проверку результата новым процессом Godot. См. [QA v9](docs/history/QA_V9.md).']:[]),
  '', '| Bridge | Studio | Набор и вызов |','|---|---|---|',...rows.map(r=>'| '+r.join(' | ')+' |'),''];
 lines.push('## Другие команды Studio','','| Studio | Набор и вызов |','|---|---|',...other.map(r=>'| '+r.join(' | ')+' |'),'');
 fs.writeFileSync('VERIFICATION.md',lines.join('\n'));

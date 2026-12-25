@@ -24,7 +24,7 @@ func setup(owner_plugin: EditorPlugin) -> void:
 		commands.merge(handler.get_commands())
 
 	panel = preload("res://addons/godot_mcp/pro/ui/history_tab.gd").new()
-	plugin.add_control_to_bottom_panel(panel,"Studio History")
+	plugin.add_control_to_bottom_panel(panel,"MCP History")
 	panel.setup(history)
 
 func detach() -> void:
