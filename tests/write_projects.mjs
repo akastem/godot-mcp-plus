@@ -8,11 +8,13 @@ import assert from 'node:assert/strict';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {catalog} from '../build/live.js';
+// Both suites expect the scenes of two specific projects, adapt the paths below to your own.
+assert(process.env.LIGHTING_PROJECT&&process.env.GAMEPLAY_PROJECT,'Set LIGHTING_PROJECT and GAMEPLAY_PROJECT');
 const base=resolve('build/qa');
 fs.mkdirSync(base,{recursive:true});
 const run=fs.mkdtempSync(join(base,'writes-'));
 console.log('RUN',run);
-const required=fs.readFileSync('VERIFICATION.md','utf8').split(/\r?\n/).filter(s=>s.startsWith('| ')&&s.includes(' dry_run')).map(s=>s.split('|')[1].trim());
+const required=fs.readFileSync('docs/VERIFICATION.md','utf8').split(/\r?\n/).filter(s=>s.startsWith('| ')&&s.includes(' dry_run')).map(s=>s.split('|')[1].trim());
 assert.equal(required.length,30);
 const trace=[],errors=[];
 const sha=p=>createHash('sha256').update(fs.readFileSync(p)).digest('hex');
@@ -28,7 +30,7 @@ async function project(name,source,scene,steps,verify){
    const top=relative(source,p.replace(/^\\\\\?\\/,'')).split(/[\\/]/)[0];
    if(!top)return true;
    if(top.startsWith('.')||fs.lstatSync(p).isSymbolicLink())return false;
-   // gameplay references the exported GLBs under assets. The raw FBX animation
+   // The gameplay project references the exported GLBs under assets. The raw FBX animation
    // sources in npc*/player are offline authoring inputs, outside the game.
    return name==='lighting'||['project.godot','default_bus_layout.tres','scenes','assets','scripts'].includes(top);
  }});
@@ -140,7 +142,7 @@ ${verify}
 }
 
 const hall='res://hall.tscn',hud='res://scenes/combat_hud.tscn';
-if(process.argv[2]!=='gameplay')await project('lighting',process.env.LIGHTING_PROJECT??'C:/Games/lighting-lab/godot',hall,async(apply,call)=>{
+if(process.argv[2]!=='gameplay')await project('lighting',process.env.LIGHTING_PROJECT,hall,async(apply,call)=>{
  const s={scene_path:hall},base={...s,parent_path:'.'};
  const add=(node_type,node_name)=>call('add_node',{...base,node_type,node_name});
  await apply('modify_node_property',{...s,node_path:'Sun',property_name:'light_energy',value:3.75});
@@ -181,14 +183,14 @@ if(process.argv[2]!=='gameplay')await project('lighting',process.env.LIGHTING_PR
 	check("set_bone_pose",rig.get_bone_count()>0 and rig.get_bone_pose_position(0)==Vector3(1,2,3))`);
 
 
-if(process.argv[2]!=='lighting')await project('gameplay',process.env.GAMEPLAY_PROJECT??'C:/Games/gameplay',hud,async(apply,call,file)=>{
+if(process.argv[2]!=='lighting')await project('gameplay',process.env.GAMEPLAY_PROJECT,hud,async(apply,call,file)=>{
  const s={scene_path:hud},base={...s,parent_path:'.'};
  const add=(node_type,node_name)=>call('add_node',{...base,node_type,node_name});
  const script='res://scripts/combat_hud.gd';
  await apply('edit_script',{edit:{type:'snippet_replace',file:script,old_snippet:'var focus: Zombie',new_snippet:'var focus: Zombie # QA readout'}});
  await apply('rename_symbol_project_wide',{root:'res://scripts/',old_name:'zombie_row',new_name:'qa_enemy_row'});
  await apply('rename_file',{old_path:'res://qa_copy.txt',new_path:'res://qa_renamed.txt',update_references:false});
- assert.equal(sha(file('qa_renamed.txt')),sha(join(process.env.GAMEPLAY_PROJECT??'C:/Games/gameplay','scripts/combat_hud.gd')));
+ assert.equal(sha(file('qa_renamed.txt')),sha(join(process.env.GAMEPLAY_PROJECT,'scripts/combat_hud.gd')));
  await apply('delete_file',{path:'res://qa_renamed.txt',confirm:true,create_backup:true});
  await apply('sync_localization',{csv_path:'res://qa_strings.csv'});
  await apply('set_anchor_preset',{...s,node_path:'Vitals',preset:'center'});

@@ -19,7 +19,7 @@ try {
   fs.copyFileSync(path.join(__dirname,'../src/scripts/flicker.gd'),path.join(__dirname,'../build/scripts/flicker.gd'));
   fs.copyFileSync(path.join(__dirname, '../src/scripts/lighting.gd'),
     path.join(__dirname, '../build/scripts/lighting.gd'));
-  fs.copyFileSync(path.join(__dirname, '../BRIDGE-LICENSE.txt'),
+  fs.copyFileSync(path.join(__dirname, '../licenses/godot-mcp-bridge.txt'),
     path.join(__dirname, '../build/BRIDGE-LICENSE.txt'));
   fs.copyFileSync(path.join(__dirname, '../src/scripts/live_probe.gd'),
     path.join(__dirname, '../build/scripts/live_probe.gd'));

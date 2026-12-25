@@ -1,4 +1,15 @@
 * text=auto eol=lf
+
 *.png binary
+*.jpg binary
+*.webp binary
 *.glb binary
 *.wav binary
+*.ogg binary
+
+# GitHub language statistics and diffs
+*.gd linguist-language=GDScript
+vendor/** linguist-vendored
+docs/CATALOG.md linguist-generated
+docs/VERIFICATION.md linguist-generated
+package-lock.json linguist-generated

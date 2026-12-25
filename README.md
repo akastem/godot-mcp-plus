@@ -1,49 +1,244 @@
 # godot-mcp-plus
 
-MCP-сервер для Godot 4. Агент работает в открытом редакторе и запущенной игре: собирает сцены, пишет скрипты, играет, ставит точки останова и измеряет картинку, свет, шейдеры, анимацию и производительность.
+[![test](https://github.com/akastem/godot-mcp-plus/actions/workflows/test.yml/badge.svg)](https://github.com/akastem/godot-mcp-plus/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Godot 4.8](https://img.shields.io/badge/Godot-4.8-478cbf?logo=godotengine&logoColor=white)
+![Node 18.19+](https://img.shields.io/badge/Node.js-18.19%2B-339933?logo=nodedotjs&logoColor=white)
 
-[Руководство](GUIDE.md) · [Реестр команд](CATALOG.md) · [Матрица проверок](VERIFICATION.md) · [Живой редактор](docs/LIVE.md) · [Лаборатории](docs/LABS.md) · [Свет](docs/LIGHTING.md) · [Шейдеры](docs/SHADER_LAB.md)
+An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant work in Godot 4 the way a developer does: edit scenes in the open editor, run the game, press keys, look at the picture, stop on breakpoints, measure and check the result.
 
-## Подключение
+![Before, after and the difference, saved by live_scenario](docs/images/scenario.png)
 
-Нужны Node.js 18.19 или новее и Godot 4.
+*One `live_scenario` call on the test scene: press the right arrow, take both pictures, mark the pixels that changed and check that `moves` became 1.*
 
-```powershell
+## What it can do
+
+- **Editor.** Read and change scenes, nodes, scripts, resources and project settings, with undo and unsaved changes. Join an editor that is already open.
+- **Running game.** Keyboard, mouse and UI input, screenshots, live properties, waiting for conditions. Start with time stopped and advance it by an exact number of physics frames.
+- **Code.** Definitions, references, renames and diagnostics from Godot's language server. Breakpoints, call stack, variables and stepping through the debugger.
+- **Picture.** Flicker, z-fighting, shadows, light levels, overdraw, GPU time. Compare shader variants and lighting settings on the same frame.
+- **Tests.** GUT and gdUnit4, scenarios with checks, bug recordings that replay, smoke tests with random input, image regression.
+- **Project health.** Broken references with repair, unused files, signal cycles, file checkpoints with selective rollback.
+
+323 commands in total. Clients see 108 by default, or 11 in the [compact mode](#how-many-commands-the-client-sees), and find the rest by search.
+
+## Install
+
+You need [Node.js](https://nodejs.org) 18.19 or newer and [Godot](https://godotengine.org/download) 4.
+
+```sh
+git clone https://github.com/akastem/godot-mcp-plus.git
+cd godot-mcp-plus
 npm ci
 ```
+
+`npm ci` also builds the server. Then connect your client. In every example replace two paths with yours:
+
+- `C:/Tools/godot-mcp-plus/build/index.js`: the server you have just built
+- `C:/Godot/Godot_v4.8-stable_win64_console.exe`: the Godot executable. On Windows take the `_console` one. On macOS it is usually `/Applications/Godot.app/Contents/MacOS/Godot`
+
+`node build/index.js setup` prints ready commands with your real paths if `GODOT_PATH` is set.
+
+## Connect your client
+
+### Claude Code
+
+```sh
+claude mcp add godot -s user -e GODOT_PATH=C:/Godot/Godot_v4.8-stable_win64_console.exe -- node C:/Tools/godot-mcp-plus/build/index.js
+```
+
+### Codex
+
+```sh
+codex mcp add godot --env GODOT_PATH=C:/Godot/Godot_v4.8-stable_win64_console.exe -- node C:/Tools/godot-mcp-plus/build/index.js
+```
+
+Or in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.godot]
+command = "node"
+args = ["C:/Tools/godot-mcp-plus/build/index.js"]
+env = { GODOT_PATH = "C:/Godot/Godot_v4.8-stable_win64_console.exe" }
+```
+
+### Cursor, Claude Desktop, Windsurf, Cline, Gemini CLI
+
+They all read the same JSON:
 
 ```json
 {
   "mcpServers": {
     "godot": {
       "command": "node",
-      "args": ["C:/Projects/godot-mcp-plus/build/index.js"],
+      "args": ["C:/Tools/godot-mcp-plus/build/index.js"],
       "env": { "GODOT_PATH": "C:/Godot/Godot_v4.8-stable_win64_console.exe" }
     }
   }
 }
 ```
 
-`node build/index.js setup` печатает готовые команды для Claude Code и Codex, а с папкой закрытого проекта ещё и ставит в него плагин. `node build/index.js doctor [проект]` проверяет Godot, плагин, открытый редактор и .NET и подсказывает, что исправить. То же самое агент получает через `live_status` с `projectPath`.
+| Client | Where to put it |
+|---|---|
+| Cursor | `~/.cursor/mcp.json`, or `.cursor/mcp.json` in the project |
+| Claude Desktop | Settings → Developer → Edit Config |
+| Windsurf | Open the MCP config file from the Cascade settings |
+| Cline | MCP Servers → Configure |
+| Gemini CLI | `~/.gemini/settings.json` |
 
-## Открытый редактор
+### VS Code
 
-`live_open` подключается к уже открытому редактору, если в нём включён плагин Godot MCP. Иначе он запускает редактор сам. Когда клиент закрывается, редактор остаётся открытым, и следующий сеанс подключается к нему снова.
+Create `.vscode/mcp.json` in the project. The top key here is `servers`:
 
-Плагин в открытый проект ставится так: `live_open` с `attach:true, install:true`, затем вернитесь в окно редактора и включите Godot MCP в Project Settings > Plugins. Сервер при этом не трогает `project.godot`. В закрытый проект плагин ставит `live_open` с `install:true`.
+```json
+{
+  "servers": {
+    "godot": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["C:/Tools/godot-mcp-plus/build/index.js"],
+      "env": { "GODOT_PATH": "C:/Godot/Godot_v4.8-stable_win64_console.exe" }
+    }
+  }
+}
+```
 
-## Сколько команд видит клиент
+### Zed
 
-| `GODOT_PLUS_CATALOG` | Команд | Токенов, примерно |
+In `settings.json`:
+
+```json
+{
+  "context_servers": {
+    "godot": {
+      "command": "node",
+      "args": ["C:/Tools/godot-mcp-plus/build/index.js"],
+      "env": { "GODOT_PATH": "C:/Godot/Godot_v4.8-stable_win64_console.exe" }
+    }
+  }
+}
+```
+
+### OpenCode
+
+```sh
+opencode mcp add godot --env GODOT_PATH=C:/Godot/Godot_v4.8-stable_win64_console.exe -- node C:/Tools/godot-mcp-plus/build/index.js
+```
+
+Any other client that starts stdio servers works too: the command is `node <path>/build/index.js`.
+
+## First run
+
+Close the project in Godot and ask the assistant:
+
+> Open my project C:/Games/MyGame in Godot, install the addon, run the main scene and show me a screenshot.
+
+It calls `live_open` with `install: true`. This copies the addon to `addons/godot_mcp`, enables it in `project.godot` and keeps a backup of that file in `.godot`. Later sessions just open the project, or join the editor if it is already open.
+
+If something does not work, check the setup:
+
+```sh
+node build/index.js doctor C:/Games/MyGame
+```
+
+It checks Godot, the addon, the open editor and .NET, and says what to fix.
+
+## Examples
+
+Ask in your own words. In brackets are the commands the assistant is likely to use.
+
+> The player sometimes gets stuck on the stairs. Reproduce it, stop on the line in `player.gd` that handles the step and show me the variables.
+> (`live_debug_set_breakpoints`, `live_debug_launch`, `live_debug_stack_trace`)
+
+> The floor flickers when the camera moves. Find out which light causes it.
+> (`live_flicker`, `live_shadow_analyze`, `live_artifact_bisect`)
+
+> Try four values of `roughness` in this shader and show them side by side.
+> (`live_shader_parameter_sweep`)
+
+> Run the tests and fix what fails.
+> (`live_run_gut_tests`)
+
+> Find broken references in the project. Show me the repairs before you apply them.
+> (`live_find_broken_references`, `live_repair_references`)
+
+### Play and check in one call
+
+`live_scenario` made the picture at the top:
+
+```json
+{
+  "sequence": [
+    { "at_frame": 0, "event": { "type": "key", "key": "Right", "pressed": true } },
+    { "at_frame": 1, "event": { "type": "key", "key": "Right", "pressed": false } }
+  ],
+  "settle_frames": 10,
+  "checks": [{ "node_path": "/root/Lab", "property": "moves", "equals": 1 }],
+  "min_changed_pixels": 1000
+}
+```
+
+### Exact physics steps
+
+Start with `live_run_scene` and `{"frozen": true}`, then move time with `live_step_frames`:
+
+```json
+{ "until": "node.is_on_floor()", "node_path": "/root/Main/Player" }
+```
+
+The game stops again on the frame where the player lands, at most 600 frames later.
+
+### Several measurements in one report
+
+`live_batch` runs the steps in order, undoes temporary scene changes and writes an HTML report:
+
+```json
+{
+  "steps": [
+    { "tool": "take_screenshot" },
+    { "tool": "drawcall_analyze" },
+    { "tool": "gpu_profile", "args": { "frames": 100, "warmup": 40 } }
+  ]
+}
+```
+
+## How many commands the client sees
+
+Set `GODOT_PLUS_CATALOG` in the `env` block of the client:
+
+| Value | Commands | Context, about |
 |---|---|---|
-| `compact` | 11 | 2,6 тыс. |
-| `base`, по умолчанию | 108 | 20 тыс. |
-| `all`, по умолчанию в Codex | 323 | 65 тыс. |
+| `compact` | 11 | 2,600 tokens |
+| `base`, default | 108 | 20,000 tokens |
+| `all`, default in Codex | 323 | 65,000 tokens |
 
-В любом режиме `catalog_find` ищет по всем командам, а `catalog_call` запускает найденное.
+In every mode `catalog_find` searches all commands and `catalog_call` runs what it finds.
 
-## Происхождение
+## Security
 
-Проект продолжает [Coding-Solo/godot-mcp](https://github.com/Coding-Solo/godot-mcp) (Solomon Elias, MIT). Внутри используются [godot-mcp-bridge](https://github.com/TomasLucasUTN/godot-mcp-bridge) 1.3.0 (MIT, `BRIDGE-LICENSE.txt`) и дополнение [Godot MCP Pro](https://github.com/youichi-uda/godot-mcp-pro) 1.30.2 (MIT, `vendor/pro/LICENSE`). Раньше он назывался godot-mcp-studio.
+The server runs on your computer and does what you could do in Godot yourself. That includes running GDScript and writing files, so:
 
-Старые имена `studio_find`, `studio_call`, `studio_groups` и переменные `GODOT_STUDIO_*` продолжают работать.
+- open only projects you trust and keep them in version control
+- connect only clients you trust
+- before a release, disable the addon and leave `addons/godot_mcp` out of the export
+
+The editor, the game and the server talk over `127.0.0.1` on a random port with one-time keys. In a normal start of your project the addon stays passive.
+
+## Tested with
+
+Every command was called at least once on Windows 11 with Godot 4.8, see the [check table](docs/VERIFICATION.md). Not tested yet: the editor on Linux and macOS, C# projects in the .NET edition of Godot 4.8, a full game export.
+
+## Documentation
+
+- [Guide](docs/GUIDE.md): groups, naming, tests, time control
+- [Editor and game](docs/LIVE.md), [Diagnostics](docs/LABS.md), [Lighting and effects](docs/LIGHTING.md), [Shaders](docs/SHADER_LAB.md)
+- [All commands](docs/CATALOG.md)
+- [Contributing](CONTRIBUTING.md)
+
+## Credits
+
+This project continues [godot-mcp](https://github.com/Coding-Solo/godot-mcp) by Solomon Elias. It uses [godot-mcp-bridge](https://github.com/TomasLucasUTN/godot-mcp-bridge) by Tomas Lucas and Tomer Yud, and the open-source editor plugin of [Godot MCP Pro](https://github.com/youichi-uda/godot-mcp-pro) by Youichi Uda. All three are under the MIT license, see [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## License
+
+[MIT](LICENSE). Godot is a trademark of the Godot Foundation. This project is not affiliated with the Godot Foundation or with the authors of the projects above.

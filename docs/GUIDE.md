@@ -1,0 +1,134 @@
+# Guide
+
+[All commands](CATALOG.md) · [Checks](VERIFICATION.md) · [Editor and game](LIVE.md) · [Diagnostics](LABS.md) · [Lighting](LIGHTING.md) · [Shaders](SHADER_LAB.md)
+
+The server publishes 323 commands: 306 `live_` commands for the open editor and the running game, 14 standalone commands and 3 `catalog_` commands.
+
+## Finding commands
+
+Clients see 108 commands by default. The rest are in 24 groups.
+
+1. `catalog_find` with `{"query":"definition"}` searches all commands and returns their schemas.
+2. `catalog_call` runs any command by name, also one that the client does not list:
+
+```json
+{"name":"live_gd_definition","args":{"path":"res://player.gd","line":12,"column":6}}
+```
+
+3. `catalog_groups` without arguments lists the groups. This opens some of them:
+
+```json
+{"action":"enable","groups":["code_intel","debug","testing"]}
+```
+
+`["all"]` opens everything, `disable` and `reset` close groups again. The server sends `tools/list_changed`. If the client keeps its old list, use `catalog_call`.
+
+Groups only change what is listed. They are not a permission system. In `catalog_call` a short name means a `live_` command, standalone commands are written as `standalone.get_uid`.
+
+`GODOT_PLUS_CATALOG` sets the first list: `compact`, `base` or `all`.
+
+## A normal session
+
+1. `live_open` with `projectPath`, the first time also `install:true`.
+2. Edit the scene. `live_save_scene` writes it to disk.
+3. `live_run_scene`, then input, screenshots and checks.
+4. `live_get_errors`, then `live_stop_scene`.
+
+`live_status` shows both connections, editor and game. With `projectPath` it also checks the setup.
+
+Use a separate copy of the project for smoke tests, input recordings and bulk edits. They press buttons for real: payments, network requests and absolute paths of the game are not isolated.
+
+## Similar commands
+
+| Task | Command |
+|---|---|
+| Work with files without an open editor | Standalone commands such as `create_scene` and `add_node` |
+| Work with the open editor, including unsaved changes | `live_` commands |
+| Read the current tab or any scene file | `live_scene_tree_dump`, `live_read_scene` |
+| Change one scene in the editor | `live_editor_batch_edit` |
+| Try changes in the running game and undo them | `live_scene_batch_edit` |
+| Move the game camera or the editor view | `live_camera`, `live_set_editor_camera` |
+| Class reflection or class documentation | `live_classdb_query`, `live_get_class_reference` |
+| Rename a symbol by meaning or as text | `live_gd_rename`, `live_rename_symbol_text` |
+| Repeat player movement in this run, or keep a bug as a file | `live_player_record`, `live_repro_record` |
+| Save the game state, or project files | `live_game_checkpoint`, `live_checkpoint_create` |
+
+Some commands of godot-mcp-bridge were merged or got clearer names. The old names still work in `catalog_call`:
+
+| Bridge name | Published as |
+|---|---|
+| `modify_node_property` | `live_set_node_properties` |
+| `validate_script` | `live_validate_scripts` |
+| `assert_node_property` | `live_run_scene_assertions` |
+| `is_playing` | `live_get_runtime_status` |
+| `remove_autoload` | `live_setup_autoload` |
+| `get_editor_performance` | `live_get_performance_monitors` |
+| `set_material_3d` | `live_set_material` |
+| `find_nodes_by_type`, `find_nodes_in_group` | `live_find_nodes` |
+| `get_collision_layers` | `live_get_collision_info` |
+| `get_node_properties` | `live_node_property_defaults` |
+| `validate_references` | `live_validate_script_references` |
+| `batch_scene_edit` | `live_editor_batch_edit` |
+| `rename_symbol_project_wide` | `live_rename_symbol_text` |
+| `generate_2d_asset` | `live_render_svg_asset` |
+
+`studio_find`, `studio_call`, `studio_groups` and the `GODOT_STUDIO_*` variables of earlier versions work too.
+
+## Exact time steps
+
+`live_run_scene` with `frozen:true` starts the game with time stopped before the first frame. Then time moves only on command:
+
+| `live_step_frames` | Effect |
+|---|---|
+| `{"frames":10}` | Exactly 10 physics frames, then stop again |
+| `{"until":"node.is_on_floor()","node_path":"/root/Main/Player"}` | Until the condition is true, at most 600 frames |
+| `{"frames":30,"sequence":[{"at_frame":5,"event":{...}}]}` | Input on a given frame of the step |
+| `{"frames":1,"freeze":false}` | Time runs normally again |
+
+`freeze:true` also stops a normal run. Nodes with `PROCESS_MODE_ALWAYS` keep running. While time is stopped the game does not see `live_send_input`, pass input in `sequence`.
+
+## Tests
+
+`live_run_gut_tests` runs GUT or gdUnit4, whichever is installed. `framework` chooses one. For long suites pass `async:true` and poll `live_get_gut_status`.
+
+Checked with gdUnit4 6.2.3 on Godot 4.8. Good to know:
+
+- If one test file does not compile, gdUnit4 runs none of them. The answer lists `script_errors` with file and line.
+- Tests run without a window, so `InputEvent` does not reach the game. Check input with `live_run_scene` and `live_send_input`.
+- `warning` means that the tests passed but left orphan nodes.
+
+Other ways to test:
+
+- `live_scenario`: input, two pictures and exact checks in one call.
+- `live_watch`: subscribes to signals and properties before it acts and returns what happened on each frame.
+- `live_repro_record`, `live_repro_finish`, `live_repro_replay`: keep a bug as a file and replay it in a separate process.
+- `live_run_smoke_test`: random input from a seed. Look at `problems` and `not_tested` in the answer.
+- `live_game_regression`: compares numbers or a part of the picture with a saved state.
+
+## C#
+
+`live_run_scene` with `build_csharp:true` builds the project first. If the build fails, the scene does not start and the answer has the file, line and message of each error. Godot 4.8 needs its .NET edition and .NET SDK 10.
+
+## Several commands in one plan
+
+`live_batch` and `live_review_plan` take short names:
+
+```json
+{
+  "temporary": false,
+  "steps": [
+    {"tool":"project_audit","args":{"scene_path":"res://main.tscn"}},
+    {"tool":"gd_document_symbols","args":{"path":"res://player.gd"}},
+    {"tool":"geometry_audit","args":{"frames":30}}
+  ]
+}
+```
+
+By default temporary changes in the running game are undone after the plan. Set `temporary:false` for input, tests, shader and file commands. Call debugger commands directly, because they pause the game. For long plans raise the timeout of the client. The status `running` does not mean success.
+
+## Files and references
+
+- Before bulk edits make a file checkpoint with `live_checkpoint_create`. `live_checkpoint_diff` shows the changes, `live_checkpoint_restore` first shows a plan and keeps later manual edits.
+- `live_find_broken_references` checks resources, UIDs, scripts and settings. `live_repair_references` shows proposals and writes only with `apply:true`.
+- `live_cross_scene_set_property` changes a property in all saved scenes. It is a preview until you pass `force:true` and `dry_run:false`.
+- `live_wait_for_import` waits until changed assets are imported.

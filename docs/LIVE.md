@@ -1,61 +1,52 @@
-# Живой редактор и запущенная игра
+# Editor and running game
 
-Расширение для Coding-Solo/godot-mcp. Исходные команды сохранены. Среди 92 команд live_ стартового набора есть [37 команд Studio](LABS.md) и [восемь инструментов Shader Lab](SHADER_LAB.md). Для работы с движком используется транспорт и плагин [godot-mcp-bridge 1.3.0](https://github.com/TomasLucasUTN/godot-mcp-bridge) с локальными изменениями. Лицензия лежит в BRIDGE-LICENSE.txt и копируется в дополнение. Сцену лаборатории составляют примитивы Godot, внешних ассетов нет.
+The `live_` commands work through an addon in the project. It is [godot-mcp-bridge 1.3.0](https://github.com/TomasLucasUTN/godot-mcp-bridge) with changes, its license is copied along with it.
 
-## Первый запуск
+## Opening a project
 
-1. После сборки переподключите сервер godot в клиенте MCP. Codex получает сразу все 323 команд. Для других клиентов [руководство](../GUIDE.md) показывает, как расширить стартовый список из 109 команд. Для обновления дополнения до v9 повторите следующий шаг с install=true. Путь запуска остаётся прежним, build/index.js.
-2. Сохраните изменения и закройте вручную открытый экземпляр выбранного проекта. Вызывайте live_open только для доверенного проекта Godot 4. Первый запуск с install=true копирует addons/godot_mcp, добавляет его в editor_plugins и регистрирует MCPRuntime в autoload. Копия исходного project.godot сохраняется под .godot/live-backup-*.txt. При конфликте с другим дополнением установка прерывается. Папка .godot служит кэшем, для долговременной копии используйте контроль версий.
-3. При следующих запусках опускайте install. Управление работает в открытом через live_open экземпляре и запущенной из него игре. На один процесс MCP приходится один редактор. Для смены проекта закройте его окно. После перезапуска MCP откройте проект заново через live_open.
-4. live_status показывает connected и runtimeConnected. При долгом импорте проверьте его повторно и посмотрите .godot/live-editor.log. live_run_scene запускает игру, live_stop_scene останавливает её. Для этого режима используйте live_run_scene вместо старого run_project.
-5. Для отключения расширения снимите галочку Godot MCP в настройках плагинов и проверьте отсутствие MCPRuntime в автозагрузке. Папку addons/godot_mcp можно убрать после закрытия редактора. Не заменяйте project.godot старой копией поверх последующих изменений. Для выпуска игры отключите дополнение и исключите его файлы из экспорта.
-
-Пример первого вызова live_open
+**The project is closed.** Call `live_open`, the first time with `install:true`:
 
 ```json
 {"projectPath":"C:/Games/MyProject","scene":"res://main.tscn","install":true}
 ```
 
-Команды запускают локальный WebSocket на 127.0.0.1 со случайным портом. Ключи передаются через окружение дочерним процессам на время сеанса. Редактору, который уже открыт, сервер передаёт их одноразовым файлом `.godot/mcp-session.json`: он адресован номеру процесса, действует 30 секунд и удаляется сразу после чтения. После отключения сервера плагин забывает ключи. В обычном запуске обработчики отключены. Не открывайте недоверенные проекты. Плагин выполняется с правами редактора. Сторонний HTTP-сервер не запускается. `live_game_eval` и условия вроде `live_await_condition` выполняют переданный код GDScript в запущенной игре с правами текущего пользователя, поэтому подключайте только доверенных клиентов.
+This copies `addons/godot_mcp`, enables it in `project.godot` and adds the `MCPRuntime` autoload. The original `project.godot` is saved as `.godot/live-backup-*.txt`. If another addon already uses the folder, nothing is changed. `.godot` is a cache, so keep the project in version control as well.
 
-## Основные операции
+**The editor is already open and has the addon.** `live_open` joins it.
 
-| Команды | Что происходит |
-| --- | --- |
-| live_scene_tree_dump, live_read_scene | Чтение дерева и выбранных свойств. Для открытой сцены видны несохранённые изменения. |
-| live_add_node, live_set_node_properties | Изменение узлов. Проверяйте live_editor_scene и failed. Для закрытых сцен возможна запись на диск. Есть dry_run. |
-| live_undo_last, live_save_scene | Отмена через историю редактора и явное сохранение. Учитывайте последние ручные изменения пользователя. |
-| live_serialize_runtime_tree, live_query_runtime_node, live_set_runtime_property | Чтение и изменение состояния игры. Изменения в игре временные. |
-| live_camera | Camera3D в игре, мировые position и look_at как [x,y,z], fov в градусах. Без аргументов возвращает положение. Скрипт камеры может перезаписать параметры на следующем кадре. |
-| live_send_input, live_replay_input_sequence, live_step_frames | Отдельный ввод, события по кадрам и ожидание кадров физики или отрисовки. Именованные клавиши получают логический и физический коды. |
-| live_take_screenshot, live_compare_screenshots | PNG и сравнение двух кадров одинакового размера. Пути res://, по умолчанию снимки в .godot/live-frames. Для карты различий задайте diff_output. Для одинаковых кадров карта может не создаваться. Большие изображения остаются на диске. |
-| live_scenario | Снимки до и после последовательности ввода, сравнение пикселей и точные проверки значений в игре. Неверное ожидание возвращает isError и passed=false. |
-| live_performance | Интервалы между process_frame в мс по настенным часам, средний FPS по выборке, p95, draw calls и примитивы движка. source_triangles считает треугольники видимых MeshInstance3D по исходной сетке, включая объекты за камерой. Это не число треугольников GPU после LOD и отсечения. |
-| live_intersections | Проверка 3D-форм через intersect_shape с маской относительно мира. Для MeshInstance3D внутри поддерева проверяются рёбра и треугольники обеих поверхностей через BVH. Полное вложение, совпадающие плоскости и скелетные деформации требуют отдельной проверки. Лимиты 512 форм и сеток, 128 результатов на запрос формы и по умолчанию 100000 тестов рёбер. Смотрите truncated и skipped. |
-| live_get_errors | Журнал ошибок редактора и отладчика. |
+**The editor is open without the addon.** Call `live_open` with `attach:true, install:true`, return to the editor window and enable Godot MCP in Project Settings > Plugins.
 
-## Проверка
+When the client closes, the editor stays open and the next session joins it again. One server controls one editor. To switch projects, close the window first.
 
-Для повторного прогона из корня сервера при заданном GODOT_PATH выполните в PowerShell
+`live_status` shows `connected` for the editor and `runtimeConnected` for the game. A long import delays the connection, see `.godot/live-editor.log`.
 
-```powershell
-npm run build
-node tests/live.mjs "$env:TEMP/godot-live-results"
-```
+## Updating and removing
 
-Сценарий копирует tests/fixture в новый каталог, подключается стандартным MCP-клиентом через stdio, меняет камеру, проверяет отмену, рендер, ввод, столкновения, восстановление и отрицательный пример, закрывает тестовый редактор и выполняет проверку без окна. Результаты находятся в results.json, headless.log и .godot/*.png. Для ручного воспроизведения в лаборатории стрелка вправо перемещает оранжевый куб, R возвращает его на исходную позицию.
+After an update of the server call `live_open` with `install:true` once. Only unchanged files of known versions are replaced, the old ones are kept in `.godot`. If you edited a file of the addon, the update stops.
 
-Пример live_scenario в запущенной лаборатории из исходного состояния
+To remove the addon, disable Godot MCP in the plugin settings, check that the `MCPRuntime` autoload is gone, close the editor and delete `addons/godot_mcp`. Do the same before you export a release.
 
-```json
-{
-  "sequence": [
-    {"at_frame":0,"event":{"type":"key","key":"Right","pressed":true}},
-    {"at_frame":1,"event":{"type":"key","key":"Right","pressed":false}}
-  ],
-  "settle_frames":10,
-  "checks":[{"node_path":"/root/Lab","property":"moves","equals":1}],
-  "min_changed_pixels":1000
-}
-```
-Команды освещения и эффектов описаны в [LIGHTING.md](LIGHTING.md).
+## Safety
+
+- The connection is a WebSocket on `127.0.0.1` with a random port. The keys are passed in the environment of the started processes.
+- An editor that is already open gets the keys in the one-time file `.godot/mcp-session.json`. It names one process, is valid for 30 seconds and is deleted after reading. When the server disconnects, the addon forgets the keys.
+- In a normal start of the project the handlers are off.
+- `live_game_eval` and conditions such as in `live_await_condition` run GDScript with your user rights. Connect only clients you trust and open only projects you trust.
+
+## Main commands
+
+| Commands | What they do |
+|---|---|
+| `live_scene_tree_dump`, `live_read_scene` | Read the tree and chosen properties. Unsaved changes of an open scene are visible |
+| `live_add_node`, `live_set_node_properties` | Change nodes. A scene that is not open may be written to disk at once. Look at `live_editor_scene` and `failed` in the answer. `dry_run` is available |
+| `live_undo_last`, `live_save_scene` | Undo through the editor history, save on request |
+| `live_serialize_runtime_tree`, `live_query_runtime_node`, `live_set_runtime_property` | Read and change the running game. Changes are temporary |
+| `live_camera` | Camera3D of the game: `position` and `look_at` in world space, `fov` in degrees. Without arguments returns the pose. A camera script may overwrite it on the next frame |
+| `live_send_input`, `live_replay_input_sequence`, `live_step_frames` | Single input, input by frames, waiting for frames |
+| `live_take_screenshot`, `live_compare_screenshots` | PNG files, by default in `.godot/live-frames`. `diff_output` saves a map of the differences |
+| `live_scenario` | Pictures before and after an input sequence, pixel comparison and exact checks. A failed check returns an error and `passed=false` |
+| `live_performance` | Frame intervals, average FPS, p95, draw calls and primitives. `source_triangles` counts the source meshes, not the triangles after LOD and culling |
+| `live_intersections` | Collision shapes that overlap, and triangle intersections of visible meshes. Full containment and skinned meshes need a separate check. Look at `truncated` and `skipped` |
+| `live_get_errors` | Errors of the editor and the debugger |
+
+An example for `live_scenario` is in the [README](../README.md#play-and-check-in-one-call). It works on the test project in `tests/fixture`: the right arrow moves the orange cube, R puts it back.

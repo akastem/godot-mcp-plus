@@ -1,28 +1,28 @@
 # Dependencies
 node_modules/
 
-# Build output
+# Build and test output
 build/
 dist/
+coverage/
+*.tgz
+
+# Godot cache of the test project
+.godot/
+*.gd.uid
 
 # Logs
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
 
-# Environment variables
+# Local settings and secrets
 .env*
+*.local
+*.local.json
 
-# OS files
-.DS_Store
-Thumbs.db
-
-# Editor directories and files
+# Editors and OS
 .vscode/
 .idea/
 *.swp
 *.swo
-
-# Coverage directory
-coverage/
+.DS_Store
+Thumbs.db

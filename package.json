@@ -1,15 +1,28 @@
 {
   "name": "godot-mcp-plus",
   "version": "0.1.1",
-  "description": "MCP server for Godot 4: live editor and running game control, render, shader and animation diagnostics, repeatable tests.",
+  "description": "MCP server for Godot 4: control the open editor and the running game, debug, profile, inspect rendering and run repeatable tests.",
   "keywords": [
     "godot",
+    "godot4",
+    "godot-engine",
     "mcp",
-    "ai",
-    "claude",
-    "cline"
+    "mcp-server",
+    "model-context-protocol",
+    "gamedev",
+    "game-development",
+    "ai"
   ],
   "license": "MIT",
+  "author": "Dmitry Mosentsev (https://github.com/akastem)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akastem/godot-mcp-plus.git"
+  },
+  "homepage": "https://github.com/akastem/godot-mcp-plus#readme",
+  "bugs": {
+    "url": "https://github.com/akastem/godot-mcp-plus/issues"
+  },
   "type": "module",
   "bin": {
     "godot-mcp-plus": "./build/index.js"
@@ -29,11 +42,10 @@
     "build/gdunit.js",
     "build/scripts",
     "build/BRIDGE-LICENSE.txt",
-    "VERIFICATION.md",
-    "CATALOG.md",
     "vendor/pro",
-    "GUIDE.md",
-    "docs"
+    "docs",
+    "licenses",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
     "build": "tsc && node scripts/build.js",
@@ -61,6 +73,6 @@
     "node": ">=18.19"
   },
   "contributors": [
-    "Solomon Elias <solomon@sippy.ai> (original godot-mcp)"
+    "Solomon Elias (original godot-mcp)"
   ]
 }

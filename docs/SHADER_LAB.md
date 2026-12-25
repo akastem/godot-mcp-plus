@@ -1,41 +1,35 @@
-# Shader Lab для Godot MCP
+# Shaders
 
-У сервера восемь инструментов с префиксом live_shader_. Для проверки в движке открой доверенную копию проекта через live_open с install=true и запусти live_run_scene. Версия 8 управляемого моста проверяет контрольные суммы старых файлов и сохраняет резервную копию. Сторонние плагины не заменяются. После пересборки перезапусти клиент MCP или создай новый stdio-сеанс. Примеры ниже проверены в Godot 4.8.
+Eight commands compile, show, compare and measure shaders in the running game. Open the project with `live_open` and start `live_run_scene` first.
 
-Указывай node_path к MeshInstance3D относительно корня сцены и при необходимости resource со значением surface_0, surface_1 и т. д. По умолчанию используется material_override. Снимки пишутся в res://.godot/live-frames. Меняется только привязка тестового узла, исходный ресурс сохраняется. Используй доверенный код и проверенные include проекта. Запущенная игра может перезаписать привязку или обновлять параметры старого материала. Зафиксируй симуляцию для сопоставимых тестов.
+`node_path` names a MeshInstance3D relative to the scene root. `resource` chooses the material: `surface_0`, `surface_1` and so on, by default `material_override`. Only the material binding of the test node changes, the source resource stays as it is. Pictures are saved in `res://.godot/live-frames`.
 
-| Команда | Вход и результат |
+| Command | Input and result |
 |---|---|
-| live_shader_compile_check | code либо целевая сетка. Возвращает compiled и diagnostics с номерами строк компилятора Godot. Ошибка шейдера остаётся в журнале отладчика. Отдельно проверяй фактический рендер |
-| live_shader_preview | shape со значением scene, sphere или plane. Два последних режима используют временный вьюпорт 640 × 640. PNG возвращается также в ответе до 4 МБ. Учитывай зависимость материала от мира, вершинных цветов и пользовательских текстур |
-| live_shader_variants | До 16 независимых вариантов. Для каждого задай уникальный label, по желанию code, replace и params. Патч find должен встречаться ровно один раз. Кадры и средняя абсолютная разница яркости относительно первого с указанным шагом выборки |
-| live_shader_parameter_sweep | grid с массивами значений. Декартово произведение до 16 сочетаний. Порядок соответствует входу. Поддерживаются числа, флаги, векторы и цвета |
-| live_shader_debug_view | view со значением normal, normal_map, depth, uv, mask, noise или custom. Для маски, шума и произвольного вывода передай expression в конце fragment, например coverage*4.0 или texture(my_map,UV).r. Для глубины задаётся depth_range. Требуется явный fragment с единым выходом, при необходимости разверни include в code. Результат проходит через постобработку |
-| live_shader_benchmark | variants, frames 5–300, warmup 5–180, repeats 1–8. Чередует порядок, максимум 2400 кадров с прогревом. Время GPU и CPU вьюпорта и интервал кадра, включая p95, в мс. Возможен null при отсутствии счётчика. Измеряется сцена целиком. Сохрани разрешение и камеру, отключи VSync только на тесте, не снимай кадры во время замера |
-| live_shader_library | Работает без редактора. action со значением save, list или get. Для записи нужны name и code, kind равен shader или snippet. Версии сохраняются по SHA-256 в ~/.godot-mcp-shaders. При нескольких совпадениях укажи sha256. Текстуры и внешние include не упаковываются |
-| live_shader_hot_reload | action=apply по умолчанию. Принимает code, replace или params. Проверяй compiled и applied. Ошибка сохраняет текущий вариант. action=restore возвращает исходную привязку до первой замены. После перезапуска игры временные изменения исчезают |
+| `live_shader_compile_check` | `code` or a node. Returns `compiled` and diagnostics with line numbers |
+| `live_shader_preview` | `shape`: `scene`, `sphere` or `plane`. The last two use a temporary 640 × 640 viewport |
+| `live_shader_variants` | Up to 16 variants with a unique `label` and optional `code`, `replace` and `params`. A text in `replace` must occur exactly once. Returns pictures and the mean brightness difference from the first one |
+| `live_shader_parameter_sweep` | `grid` with lists of values, up to 16 combinations of numbers, flags, vectors and colors |
+| `live_shader_debug_view` | `view`: `normal`, `normal_map`, `depth`, `uv`, `mask`, `noise` or `custom`. For the last three pass an `expression`, for example `coverage*4.0` |
+| `live_shader_benchmark` | `variants`, `frames` 5–300, `warmup` 5–180, `repeats` 1–8. Alternates the order. Returns GPU and CPU time of the viewport and the frame interval with p95 |
+| `live_shader_library` | Works without an editor. `save`, `list` or `get` shaders and snippets in `~/.godot-mcp-shaders`. Textures and includes are not packed |
+| `live_shader_hot_reload` | Applies `code`, `replace` or `params`. On an error the current version stays. `action:"restore"` returns the original |
 
-### Пример для дневного снега
-
-Аргументы для live_shader_parameter_sweep
+A parameter sweep:
 
 ```json
 {"node_path":"SnowLab","grid":{"grain_detail":[0.24,0.42,0.60,0.78],"glint_strength":[0.65,1,1.35,1.7]}}
 ```
 
-Аргументы для live_shader_benchmark
+A benchmark of two variants:
 
 ```json
-{"node_path":"SnowLab","variants":[{"label":"base"},{"label":"no-flash","params":{"glint_strength":0}}],"warmup":60,"frames":180,"repeats":4}
+{"node_path":"SnowLab","variants":[{"label":"base"},{"label":"no-glint","params":{"glint_strength":0}}],"warmup":60,"frames":180,"repeats":4}
 ```
 
-Для повторяемого поворота камеры в live_flicker можно задать yaw_step в радианах за образец вместе с plane. При чистом вращении из одной точки проекция не зависит от глубины. Выбирай плоскость перед камерой для всей области, отключи движение контроллера и проверь camera_moved, pose_restored, valid и excluded. Для перемещения камеры нужна реальная плоскость либо отдельная привязка.
+## Limits
 
-Прогоны из корня сервера при заданном GODOT_PATH
-
-```powershell
-npm run build
-node tests/shader_lab.mjs
-node tests/live.mjs
-node tests/lighting.mjs C:/Games/lighting-lab
-```
+- The benchmark measures the whole scene. Keep resolution and camera, turn VSync off for the test and take no pictures meanwhile. GPU time is `null` if the driver has no counter.
+- A sphere or plane preview does not show effects that depend on the world position, vertex colors or the original mesh.
+- The debug view needs a `fragment` function with one exit. Expand includes into `code` if needed. The result still goes through post-processing.
+- The running game may overwrite the material or keep updating the old one. Stop the simulation for comparable pictures.

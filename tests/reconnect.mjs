@@ -1,4 +1,4 @@
-// Pipe the local Codex registration into this test. Never log the environment.
+// Pipe the server registration of a client (JSON) into this test. Never log the environment.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {resolve} from 'node:path';
@@ -11,7 +11,7 @@ const {command,args,env,cwd,type}=config.transport;
 assert.equal(type,'stdio');
 assert.equal(resolve(args[0]),resolve('build/index.js'));
 const expected=new Set();
-for(const line of fs.readFileSync('CATALOG.md','utf8').split(/\r?\n/)){
+for(const line of fs.readFileSync('docs/CATALOG.md','utf8').split(/\r?\n/)){
  if(!/^\| [a-z]/.test(line))continue;
  const [,first,second]=line.split('|').map(f=>f.trim());
  expected.add(second.startsWith('live_')?second:first);
@@ -19,7 +19,7 @@ for(const line of fs.readFileSync('CATALOG.md','utf8').split(/\r?\n/)){
 assert.equal(expected.size,323);
 let previous;
 for(let session=1;session<=2;session++){
- const client=new Client({name:'codex-studio-reconnect',version:'1'},{capabilities:{}});
+ const client=new Client({name:'reconnect-test',version:'1'},{capabilities:{}});
  const transport=new StdioClientTransport({command,args,env:{...process.env,...env},cwd:cwd??undefined,stderr:'ignore'});
  await client.connect(transport);
  try{
