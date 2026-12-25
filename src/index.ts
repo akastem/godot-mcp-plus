@@ -146,6 +146,9 @@ class GodotServer {
         capabilities: {
           tools: {listChanged:true},
         },
+        instructions: 'Controls the Godot editor and the running game. Loop: live_open, live_run_scene, live_send_input, live_take_screenshot, live_get_errors, live_stop_scene. '+
+          'Not every command is listed: find others with catalog_find and run them with catalog_call. '+
+          'Editing commands change the scene in the editor, live_save_scene writes it. Commands about the RUNNING game need live_run_scene first.',
       }
     );
 

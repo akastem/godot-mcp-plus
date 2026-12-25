@@ -173,19 +173,35 @@ export function createCatalog(original){
 
 const controls=[
   ['catalog_groups','List groups, enable or disable groups for this session. Use all to select every group or reset for the original surface.',{action:choice('list','enable','disable','reset'),groups:list(s)}],
-  ['catalog_find','Search all commands, including hidden groups. Supply an exact name to retrieve its input schema.',{query:s,group:s,limit:{type:'integer',minimum:1,maximum:400}}],
-  ['catalog_call','Invoke a registered live tool by name even when the client caches tools/list. Prefix standalone. for CLI operations.',{name:s,args:o},['name']]
+  ['catalog_find','Search all commands, including hidden ones, by words from the name, purpose or group. An exact name or up to three matches come with the input schema.',{query:s,group:s,limit:{type:'integer',minimum:1,maximum:400}}],
+  ['catalog_call','Run any command found by catalog_find, published or not. args follow its input schema. Prefix standalone. for CLI operations.',{name:s,args:o},['name']]
 ].map(([name,description,fields,required])=>annotate(name,{name,description,inputSchema:schema(fields,required)}));
+const core=['open','status','run_scene','stop_scene','take_screenshot','send_input','get_errors','read_scene'];
+// Commands that match every word come first, matches in the name weigh more.
+function search(tools,query){
+  const words=query.split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+  if(!words.length)return tools;
+  const scored=tools.map(t=>{
+    const name=t.name.toLowerCase(),text=(t.description+' '+t.group).toLowerCase();
+    const hits=words.map(w=>name.includes(w)?3:text.includes(w)?1:0);
+    return {t,found:hits.filter(Boolean).length,score:hits.reduce((a,b)=>a+b,0)};
+  });
+  const best=Math.max(...scored.map(r=>r.found));
+  return best?scored.filter(r=>r.found===best).sort((a,b)=>b.score-a.score).map(r=>r.t):[];
+}
 export function publication(catalog,legacy,notify){
   const rows=[...catalog.entries.values()];
   const groups=[...new Set(rows.map(r=>r.group))].sort();
   const enabled=new Set();
   const hidden=new Set();
-  const visible=r=>['open','status','capabilities'].includes(r.key)||!hidden.has(r.group)&&(r.base||enabled.has(r.group));
+  // Compact mode starts with one working loop. Everything else is found through
+  // catalog_find and run through catalog_call, so a client that caches its first list loses nothing.
+  let compact=false;
+  const visible=r=>(compact?core:['open','status','capabilities']).includes(r.key)||!hidden.has(r.group)&&(r.base&&!compact||enabled.has(r.group));
   const handlers=new Map(legacy.map(t=>[t.name,t.handler]));
   for(const [name,handler] of handlers)if(typeof handler!=='function'||catalog.entries.has(name))throw Error('Missing or conflicting handler '+name);
   const offline=legacy.map(({handler,...t})=>annotate(t.name,{...t,description:'Standalone Godot process (outside live editor). '+t.description}));
-  const list=()=>[...offline,...controls,...rows.filter(visible).map(r=>r.tool)];
+  const list=()=>[...(compact?[]:offline),...controls,...rows.filter(visible).map(r=>r.tool)];
   const describe=()=>({total:legacy.length+controls.length+rows.length,published:list().length,bridge:allTools.length,groups:groups.map(group=>({group,enabled:enabled.has(group),available:rows.filter(r=>r.group===group).length,published:rows.filter(r=>r.group===group&&visible(r)).length}))});
   const validators=new Map(controls.map(t=>[t.name,ajv.compile(t.inputSchema)]));
   // Codex caches its first inventory even after tools/list_changed.
@@ -196,7 +212,9 @@ export function publication(catalog,legacy,notify){
     if(startFull)for(const group of groups)enabled.add(group);
   }
   function initialize(client,mode=setting('CATALOG')){
+    if(mode&&!['base','all','compact'].includes(mode))console.error('Unknown GODOT_PLUS_CATALOG '+mode+', using base');
     startFull=mode==='all'||(!mode&&/\bcodex(?:\b|_)/i.test(client));
+    compact=mode==='compact';
     reset();
   }
   return {list,initialize,async route(name,args,call){
@@ -215,11 +233,12 @@ export function publication(catalog,legacy,notify){
     if(name==='catalog_find'){
       const q=(args.query??'').toLowerCase();
       const resolved=catalog.entries.get('live_'+q.replace(/^live_/,''))??catalog.byKey.get(q.replace(/^live_/,''));
-      const matches=[...rows.map(r=>({...r.tool,group:r.group,provider:r.provider,visible:visible(r)})),
+      const all=[...rows.map(r=>({...r.tool,group:r.group,provider:r.provider,visible:visible(r)})),
         ...controls.map(t=>({...t,group:'catalog',provider:'catalog',visible:true})),
-        ...offline.map(t=>({...t,group:'standalone',provider:'cli',visible:true}))].filter(t=>
-          (!args.group||args.group===t.group)&&(t.name===q||(resolved?t.name===resolved.tool.name:[t.name,t.description].join(' ').toLowerCase().includes(q))));
-      return {total:matches.length,tools:matches.slice(0,args.limit??30).map(t=>resolved||t.name===q?t:{...t,inputSchema:undefined,description:t.description.slice(0,155)})};
+        ...offline.map(t=>({...t,group:'standalone',provider:'cli',visible:!compact}))].filter(t=>!args.group||args.group===t.group);
+      const exact=all.filter(t=>t.name===q||t.name===resolved?.tool.name).sort((x,y)=>(y.name===q)-(x.name===q));
+      const matches=exact.length||resolved?exact:search(all,q);
+      return {total:matches.length,tools:matches.slice(0,args.limit??30).map(t=>matches.length<=3?t:{...t,inputSchema:undefined,description:t.description.slice(0,155)})};
     }
     if(handlers.has(name))return handlers.get(name)(args);
     if(name==='catalog_call'){
