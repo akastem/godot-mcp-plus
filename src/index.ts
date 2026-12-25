@@ -11,12 +11,12 @@ import { fileURLToPath } from 'url';
 import { VERSION, engineVersion, otherVersion } from './version.js';
 import { publication } from './catalog.js';
 import { catalog, callLive } from './live.js';
-import { stopAll } from './headless.js';
-import { join, dirname, basename, normalize, resolve } from 'path';
+import { headless, stopAll } from './headless.js';
+import { Call, calls, signal } from './progress.js';
+import { join, dirname, basename, extname, isAbsolute, normalize, relative, resolve } from 'path';
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { once } from 'events';
-import { spawn, execFile, ChildProcess } from 'child_process';
-import { promisify } from 'util';
+import { spawn, ChildProcess } from 'child_process';
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -29,19 +29,48 @@ import {
 const DEBUG_MODE: boolean = process.env.DEBUG === 'true';
 const GODOT_DEBUG_MODE = process.env.GODOT_DEBUG_MODE === 'true';
 
-const execFileAsync = promisify(execFile);
+// Characters of each stream of a game that are kept, and that one answer shows.
+const KEPT = 200000;
+const SHOWN = 20000;
+
+// The operations script refused or failed and has said why
+class OperationError extends Error {}
 
 // Derive __filename and __dirname in ESM
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 /**
+ * The end of one output stream. A game can print for hours.
+ */
+class Output {
+  private text = '';
+  private total = 0;
+
+  constructor(stream: NodeJS.ReadableStream) {
+    stream.setEncoding('utf8');
+    stream.on('data', (data: string) => {
+      this.total += data.length;
+      this.text = (this.text + data).slice(-KEPT);
+    });
+  }
+
+  show(limit: number) {
+    const shown = this.text.slice(-limit);
+    const lines = shown.trimEnd().split(/\r?\n/);
+    // The first line can be a rest of one.
+    if (shown.length < this.total && lines.length > 1) lines.shift();
+    return { lines: shown.trim() ? lines : [], omitted: this.total - shown.length };
+  }
+}
+
+/**
  * Interface representing a running Godot process
  */
 interface GodotProcess {
   process: ChildProcess;
-  output: string[];
-  errors: string[];
+  output: Output;
+  errors: Output;
   running: boolean;
   exitCode: number | null;
 }
@@ -222,6 +251,22 @@ class GodotServer {
   }
 
   /**
+   * Validate the path of a file in the project. A colon is a drive or another scheme.
+   */
+  private validateFile(path: unknown): boolean {
+    return typeof path === 'string' && this.validatePath(path) && !path.includes(':');
+  }
+
+  /**
+   * Ask Godot for its version
+   */
+  private async version(path: string): Promise<string> {
+    const { out, err, exit_code, timed_out } = await headless(path, ['--version'], { timeout: 15000, signal: signal() });
+    if (exit_code !== 0) throw new Error(timed_out ? `${path} --version did not answer` : err || out || `${path} --version ended with exit code ${exit_code}`);
+    return out.trim();
+  }
+
+  /**
    * Validate a Godot class name to prevent arbitrary script instantiation.
    * Class names must be simple identifiers (e.g. "Node2D", "CharacterBody3D").
    * Rejects anything that looks like a path (res://, absolute paths, dots, slashes, colons).
@@ -268,8 +313,7 @@ class GodotServer {
       }
 
       // Try to execute Godot with --version flag
-      // Using execFileAsync with argument array to prevent command injection
-      await execFileAsync(path, ['--version']);
+      await this.version(path);
 
       this.logDebug(`Valid Godot path: ${path}`);
       this.validatedPaths.set(path, true);
@@ -464,6 +508,8 @@ class GodotServer {
         // Handle nested objects recursively, but keep the names of node properties
         if (key !== 'properties' && typeof params[key] === 'object' && params[key] !== null && !Array.isArray(params[key])) {
           result[normalizedKey] = this.normalizeParameters(params[key] as OperationParams);
+        } else if (['scenePath', 'texturePath', 'outputPath', 'newPath', 'filePath', 'scene'].includes(normalizedKey) && typeof params[key] === 'string') {
+          result[normalizedKey] = params[key].replace(/^res:\/\//, '');
         } else {
           result[normalizedKey] = params[key];
         }
@@ -503,21 +549,15 @@ class GodotServer {
    * @param operation The operation to execute
    * @param params The parameters for the operation
    * @param projectPath The path to the Godot project
-   * @returns The stdout and stderr from the operation
+   * @param timeout Milliseconds after which Godot is stopped
+   * @returns The stdout of the operation. A failed one throws
    */
   private async executeOperation(
     operation: string,
     params: OperationParams,
-    projectPath: string
-  ): Promise<{ stdout: string; stderr: string }> {
-    this.logDebug(`Executing operation: ${operation} in project: ${projectPath}`);
-    this.logDebug(`Original operation params: ${JSON.stringify(params)}`);
-
-    // Convert camelCase parameters to snake_case for Godot script
-    const snakeCaseParams = this.convertCamelToSnakeCase(params);
-    this.logDebug(`Converted snake_case params: ${JSON.stringify(snakeCaseParams)}`);
-
-
+    projectPath: string,
+    timeout = 120000
+  ): Promise<string> {
     // Ensure godotPath is set
     if (!this.godotPath) {
       await this.detectGodotPath();
@@ -526,41 +566,44 @@ class GodotServer {
       }
     }
 
-    try {
-      // Serialize the snake_case parameters to a valid JSON string
-      const paramsJson = JSON.stringify(snakeCaseParams);
-
-      // Build argument array for execFile to prevent command injection
-      // Using execFile with argument arrays avoids shell interpretation entirely
-      const args = [
-        '--headless',
-        '--path',
-        projectPath,  // Safe: passed as argument, not interpolated into shell command
-        '--script',
-        this.operationsScriptPath,
-        operation,
-        paramsJson,  // Safe: passed as argument, not interpreted by shell
-      ];
-
-      
-      if (GODOT_DEBUG_MODE) {
-        args.push('--debug-godot');
-      }
-
-      this.logDebug(`Executing: ${this.godotPath} ${args.join(' ')}`);
-
-      const { stdout, stderr } = await execFileAsync(this.godotPath!, args);
-
-      return { stdout: stdout ?? '', stderr: stderr ?? '' };
-    } catch (error: unknown) {
-      // Never promote a failed Godot process to a successful operation.
-      if (error instanceof Error && 'stdout' in error && 'stderr' in error) {
-        const execError = error as Error & { stdout: string; stderr: string };
-        throw new Error(execError.stderr || execError.stdout || execError.message);
-      }
-
-      throw error;
+    // An argument array, so no shell interprets the paths and parameters
+    const args = [
+      '--headless',
+      '--path',
+      projectPath,
+      '--script',
+      this.operationsScriptPath,
+      operation,
+      JSON.stringify(this.convertCamelToSnakeCase(params)),
+    ];
+    if (GODOT_DEBUG_MODE) {
+      args.push('--debug-godot');
     }
+
+    this.logDebug(`Executing: ${this.godotPath} ${args.join(' ')}`);
+    const { out, err, exit_code, timed_out } = await headless(this.godotPath, args, { timeout, signal: signal() });
+    if (timed_out) {
+      throw new OperationError(`Godot did not finish in ${timeout / 1000} s and was stopped.\n${err.slice(-4000)}`);
+    }
+    // The text of stderr proves nothing, scripts of the project print there too.
+    if (exit_code !== 0) {
+      throw new OperationError((err.trim() || out.trim() || `Godot ended with exit code ${exit_code}`).slice(-4000));
+    }
+    return out.slice(-SHOWN);
+  }
+
+  /**
+   * Answer for an operation that did not succeed
+   */
+  private operationFailed(what: string, error: any): any {
+    return this.createErrorResponse(
+      `Failed to ${what}: ${error?.message || 'Unknown error'}`,
+      error instanceof OperationError ? [] : [
+        'Ensure Godot is installed correctly',
+        'Check if the GODOT_PATH environment variable is set correctly',
+        'Verify the project path is accessible',
+      ]
+    );
   }
 
   /**
@@ -679,7 +722,14 @@ class GodotServer {
           description: 'Get the output and errors of the project started by cli_run_project, also after it ended. For a game started by live_run_scene use live_get_errors.',
           inputSchema: {
             type: 'object',
-            properties: {},
+            properties: {
+              limit: {
+                type: 'integer',
+                minimum: 1,
+                maximum: KEPT,
+                description: `Characters to return from the end of the output and of the errors (default: ${SHOWN})`,
+              },
+            },
             required: [],
           },
         },
@@ -829,7 +879,7 @@ class GodotServer {
         {
           name: 'cli_export_mesh_library',
           handler: this.handleExportMeshLibrary.bind(this),
-          description: 'Export a scene as a MeshLibrary resource',
+          description: 'Export a scene as a MeshLibrary resource. Each child of the root with a mesh becomes an item, with the collision shapes below it. Replaces only a file that is a MeshLibrary.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -905,7 +955,7 @@ class GodotServer {
         {
           name: 'cli_update_project_uids',
           handler: this.handleUpdateProjectUids.bind(this),
-          description: 'Update UID references in a Godot project by resaving resources (for Godot 4.4+)',
+          description: 'Update UID references in a Godot project by resaving resources (for Godot 4.4+). Scenes that would lose data, for example because a script does not compile, are skipped and listed.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -924,12 +974,18 @@ class GodotServer {
     // Handle tool calls
     this.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       this.logDebug(`Handling tool request: ${request.params.name}`);
+      const { name, arguments: args = {} } = request.params;
+      const route = () => registry.route(name, args,
+        (name:string, args:Record<string,unknown>)=>callLive(name,args,this.godotPath,extra));
+      // callLive reports the progress of the live_ commands itself.
+      const call = String(name === 'catalog_call' ? args.name : name).startsWith('cli_') ? new Call(extra) : undefined;
       try {
-        const value = await registry.route(request.params.name, request.params.arguments ?? {},
-          (name:string, args:Record<string,unknown>)=>callLive(name,args,this.godotPath,extra));
+        const value = await (call ? calls.run(call, route) : route());
         return value.content ? value : {content:[{type:'text',text:JSON.stringify(value)}]};
       } catch(e) {
         return {isError:true,content:[{type:'text',text:String(e)}]};
+      } finally {
+        call?.end();
       }
     });
   }
@@ -1026,6 +1082,18 @@ class GodotServer {
   }
 
   /**
+   * Find the scene to run
+   * @returns Its res:// path, or null if the project has no such scene
+   */
+  private findScene(projectPath: string, scene: unknown): string | null {
+    if (typeof scene !== 'string') return null;
+    if (/^uid:\/\/\w+$/.test(scene)) return scene;
+    const inside = relative(resolve(projectPath), resolve(projectPath, scene));
+    if (inside.startsWith('..') || isAbsolute(inside) || !['.tscn', '.scn'].includes(extname(inside).toLowerCase())) return null;
+    return existsSync(join(projectPath, inside)) ? 'res://' + inside.replaceAll('\\', '/') : null;
+  }
+
+  /**
    * Handle the cli_run_project tool
    * @param args Tool arguments
    */
@@ -1060,35 +1128,27 @@ class GodotServer {
         );
       }
 
+      const cmdArgs = ['--path', args.projectPath];
+      if (args.scene) {
+        const scene = this.findScene(args.projectPath, args.scene);
+        if (!scene) {
+          return this.createErrorResponse(
+            `Not a scene of this project: ${args.scene}. Nothing was started.`,
+            ['Pass the path of a .tscn or .scn file relative to the project']
+          );
+        }
+        cmdArgs.push(scene);
+      }
+
       // Kill any existing process
       this.killActiveProcess();
 
-      const cmdArgs = ['-d', '--path', args.projectPath];
-      if (args.scene && this.validatePath(args.scene)) {
-        this.logDebug(`Adding scene parameter: ${args.scene}`);
-        cmdArgs.push(args.scene);
-      }
-
       this.logDebug(`Running Godot project: ${args.projectPath}`);
+      // Not with -d: at the first script error its debugger waits for commands,
+      // finds a closed stdin and repeats its prompt forever.
       const child = spawn(this.godotPath!, cmdArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
-      const output: string[] = [];
-      const errors: string[] = [];
-
-      child.stdout.on('data', (data: Buffer) => {
-        const lines = data.toString().split('\n');
-        output.push(...lines);
-        lines.forEach((line: string) => {
-          if (line.trim()) this.logDebug(`[Godot stdout] ${line}`);
-        });
-      });
-
-      child.stderr.on('data', (data: Buffer) => {
-        const lines = data.toString().split('\n');
-        errors.push(...lines);
-        lines.forEach((line: string) => {
-          if (line.trim()) this.logDebug(`[Godot stderr] ${line}`);
-        });
-      });
+      const output = new Output(child.stdout);
+      const errors = new Output(child.stderr);
 
       // The output stays readable after the game ends, a crash is when it matters.
       const game: GodotProcess = { process: child, output, errors, running: true, exitCode: null };
@@ -1105,7 +1165,7 @@ class GodotServer {
         content: [
           {
             type: 'text',
-            text: `Godot project started in debug mode. Use cli_get_debug_output to see output.`,
+            text: `Godot project started. Use cli_get_debug_output to see output.`,
           },
         ],
       };
@@ -1123,9 +1183,22 @@ class GodotServer {
   }
 
   /**
+   * The end of both streams, short enough for one answer
+   */
+  private showOutput({ output, errors }: GodotProcess, limit: unknown = SHOWN) {
+    const size = Math.min(KEPT, Math.max(1, Math.trunc(Number(limit)) || SHOWN));
+    const [out, err] = [output.show(size), errors.show(size)];
+    return {
+      output: out.lines,
+      errors: err.lines,
+      ...(out.omitted || err.omitted ? { omitted: `Older text was left out: ${out.omitted} characters of output, ${err.omitted} of errors` } : {}),
+    };
+  }
+
+  /**
    * Handle the cli_get_debug_output tool
    */
-  private async handleGetDebugOutput() {
+  private async handleGetDebugOutput(args: any) {
     if (!this.activeProcess) {
       return this.createErrorResponse(
         'No Godot process was started.',
@@ -1141,8 +1214,7 @@ class GodotServer {
             {
               running: this.activeProcess.running,
               exitCode: this.activeProcess.exitCode,
-              output: this.activeProcess.output,
-              errors: this.activeProcess.errors,
+              ...this.showOutput(this.activeProcess, args?.limit),
             },
             null,
             2
@@ -1166,7 +1238,8 @@ class GodotServer {
       );
     }
 
-    const { output, errors, running, exitCode } = this.activeProcess;
+    const { running, exitCode } = this.activeProcess;
+    const { output, errors, omitted } = this.showOutput(this.activeProcess);
     this.killActiveProcess();
 
     return {
@@ -1178,6 +1251,7 @@ class GodotServer {
               message: running ? 'Godot project stopped' : `Godot project had already ended with exit code ${exitCode}`,
               finalOutput: output,
               finalErrors: errors,
+              omitted,
             },
             null,
             2
@@ -1207,12 +1281,12 @@ class GodotServer {
       }
 
       this.logDebug('Getting Godot version');
-      const { stdout } = await execFileAsync(this.godotPath!, ['--version']);
+      const version = await this.version(this.godotPath);
       return {
         content: [
           {
             type: 'text',
-            text: stdout.trim(),
+            text: version,
           },
         ],
       };
@@ -1393,8 +1467,7 @@ class GodotServer {
       this.logDebug(`Getting project info for: ${args.projectPath}`);
   
       // Get Godot version
-      const execOptions = { timeout: 10000 }; // 10 second timeout
-      const { stdout } = await execFileAsync(this.godotPath!, ['--version'], execOptions);
+      const godotVersion = await this.version(this.godotPath);
   
       // Get project structure using the recursive method
       const projectStructure = await this.getProjectStructureAsync(args.projectPath);
@@ -1421,7 +1494,7 @@ class GodotServer {
               {
                 name: projectName,
                 path: args.projectPath,
-                godotVersion: stdout.trim(),
+                godotVersion,
                 structure: projectStructure,
               },
               null,
@@ -1456,7 +1529,7 @@ class GodotServer {
       );
     }
 
-    if (!this.validatePath(args.projectPath) || !this.validatePath(args.scenePath)) {
+    if (!this.validatePath(args.projectPath) || !this.validateFile(args.scenePath)) {
       return this.createErrorResponse(
         'Invalid path',
         ['Provide valid paths without ".." or other potentially unsafe characters']
@@ -1492,18 +1565,7 @@ class GodotServer {
       };
 
       // Execute the operation
-      const { stdout, stderr } = await this.executeOperation('create_scene', params, args.projectPath);
-
-      if (stderr && stderr.includes('Failed to')) {
-        return this.createErrorResponse(
-          `Failed to create scene: ${stderr}`,
-          [
-            'Check if the root node type is valid',
-            'Ensure you have write permissions to the scene path',
-            'Verify the scene path is valid',
-          ]
-        );
-      }
+      const stdout = await this.executeOperation('create_scene', params, args.projectPath);
 
       return {
         content: [
@@ -1514,14 +1576,7 @@ class GodotServer {
         ],
       };
     } catch (error: any) {
-      return this.createErrorResponse(
-        `Failed to create scene: ${error?.message || 'Unknown error'}`,
-        [
-          'Ensure Godot is installed correctly',
-          'Check if the GODOT_PATH environment variable is set correctly',
-          'Verify the project path is accessible',
-        ]
-      );
+      return this.operationFailed('create scene', error);
     }
   }
 
@@ -1539,11 +1594,15 @@ class GodotServer {
       );
     }
 
-    if (!this.validatePath(args.projectPath) || !this.validatePath(args.scenePath)) {
+    if (!this.validatePath(args.projectPath) || !this.validateFile(args.scenePath)) {
       return this.createErrorResponse(
         'Invalid path',
         ['Provide valid paths without ".." or other potentially unsafe characters']
       );
+    }
+
+    if (typeof args.nodeName !== 'string' || args.properties != null && (typeof args.properties !== 'object' || Array.isArray(args.properties))) {
+      return this.createErrorResponse('nodeName must be a text and properties an object');
     }
 
     if (!this.validateClassName(args.nodeType)) {
@@ -1595,18 +1654,7 @@ class GodotServer {
       }
 
       // Execute the operation
-      const { stdout, stderr } = await this.executeOperation('add_node', params, args.projectPath);
-
-      if (stderr && stderr.includes('Failed to')) {
-        return this.createErrorResponse(
-          `Failed to add node: ${stderr}`,
-          [
-            'Check if the node type is valid',
-            'Ensure the parent node path exists',
-            'Verify the scene file is valid',
-          ]
-        );
-      }
+      const stdout = await this.executeOperation('add_node', params, args.projectPath);
 
       return {
         content: [
@@ -1617,14 +1665,7 @@ class GodotServer {
         ],
       };
     } catch (error: any) {
-      return this.createErrorResponse(
-        `Failed to add node: ${error?.message || 'Unknown error'}`,
-        [
-          'Ensure Godot is installed correctly',
-          'Check if the GODOT_PATH environment variable is set correctly',
-          'Verify the project path is accessible',
-        ]
-      );
+      return this.operationFailed('add node', error);
     }
   }
 
@@ -1644,9 +1685,9 @@ class GodotServer {
 
     if (
       !this.validatePath(args.projectPath) ||
-      !this.validatePath(args.scenePath) ||
+      !this.validateFile(args.scenePath) ||
       !this.validatePath(args.nodePath) ||
-      !this.validatePath(args.texturePath)
+      !this.validateFile(args.texturePath)
     ) {
       return this.createErrorResponse(
         'Invalid path',
@@ -1699,18 +1740,7 @@ class GodotServer {
       };
 
       // Execute the operation
-      const { stdout, stderr } = await this.executeOperation('load_sprite', params, args.projectPath);
-
-      if (stderr && stderr.includes('Failed to')) {
-        return this.createErrorResponse(
-          `Failed to load sprite: ${stderr}`,
-          [
-            'Check if the node path is correct',
-            'Ensure the node is a Sprite2D, Sprite3D, or TextureRect',
-            'Verify the texture file is a valid image format',
-          ]
-        );
-      }
+      const stdout = await this.executeOperation('load_sprite', params, args.projectPath);
 
       return {
         content: [
@@ -1721,14 +1751,7 @@ class GodotServer {
         ],
       };
     } catch (error: any) {
-      return this.createErrorResponse(
-        `Failed to load sprite: ${error?.message || 'Unknown error'}`,
-        [
-          'Ensure Godot is installed correctly',
-          'Check if the GODOT_PATH environment variable is set correctly',
-          'Verify the project path is accessible',
-        ]
-      );
+      return this.operationFailed('load sprite', error);
     }
   }
 
@@ -1748,13 +1771,17 @@ class GodotServer {
 
     if (
       !this.validatePath(args.projectPath) ||
-      !this.validatePath(args.scenePath) ||
-      !this.validatePath(args.outputPath)
+      !this.validateFile(args.scenePath) ||
+      !this.validateFile(args.outputPath)
     ) {
       return this.createErrorResponse(
         'Invalid path',
         ['Provide valid paths without ".." or other potentially unsafe characters']
       );
+    }
+
+    if (args.meshItemNames != null && !(Array.isArray(args.meshItemNames) && args.meshItemNames.every((name: unknown) => typeof name === 'string'))) {
+      return this.createErrorResponse('meshItemNames must be a list of names');
     }
 
     try {
@@ -1789,23 +1816,12 @@ class GodotServer {
       };
 
       // Add optional parameters
-      if (args.meshItemNames && Array.isArray(args.meshItemNames)) {
+      if (args.meshItemNames) {
         params.meshItemNames = args.meshItemNames;
       }
 
       // Execute the operation
-      const { stdout, stderr } = await this.executeOperation('export_mesh_library', params, args.projectPath);
-
-      if (stderr && stderr.includes('Failed to')) {
-        return this.createErrorResponse(
-          `Failed to export mesh library: ${stderr}`,
-          [
-            'Check if the scene contains valid 3D meshes',
-            'Ensure the output path is valid',
-            'Verify the scene file is valid',
-          ]
-        );
-      }
+      const stdout = await this.executeOperation('export_mesh_library', params, args.projectPath);
 
       return {
         content: [
@@ -1816,14 +1832,7 @@ class GodotServer {
         ],
       };
     } catch (error: any) {
-      return this.createErrorResponse(
-        `Failed to export mesh library: ${error?.message || 'Unknown error'}`,
-        [
-          'Ensure Godot is installed correctly',
-          'Check if the GODOT_PATH environment variable is set correctly',
-          'Verify the project path is accessible',
-        ]
-      );
+      return this.operationFailed('export mesh library', error);
     }
   }
 
@@ -1841,7 +1850,7 @@ class GodotServer {
       );
     }
 
-    if (!this.validatePath(args.projectPath) || !this.validatePath(args.scenePath)) {
+    if (!this.validatePath(args.projectPath) || !this.validateFile(args.scenePath)) {
       return this.createErrorResponse(
         'Invalid path',
         ['Provide valid paths without ".." or other potentially unsafe characters']
@@ -1849,7 +1858,7 @@ class GodotServer {
     }
 
     // If newPath is provided, validate it
-    if (args.newPath && !this.validatePath(args.newPath)) {
+    if (args.newPath && !this.validateFile(args.newPath)) {
       return this.createErrorResponse(
         'Invalid new path',
         ['Provide a valid new path without ".." or other potentially unsafe characters']
@@ -1893,18 +1902,7 @@ class GodotServer {
       }
 
       // Execute the operation
-      const { stdout, stderr } = await this.executeOperation('save_scene', params, args.projectPath);
-
-      if (stderr && stderr.includes('Failed to')) {
-        return this.createErrorResponse(
-          `Failed to save scene: ${stderr}`,
-          [
-            'Check if the scene file is valid',
-            'Ensure you have write permissions to the output path',
-            'Verify the scene can be properly packed',
-          ]
-        );
-      }
+      const stdout = await this.executeOperation('save_scene', params, args.projectPath);
 
       const savePath = args.newPath || args.scenePath;
       return {
@@ -1916,14 +1914,7 @@ class GodotServer {
         ],
       };
     } catch (error: any) {
-      return this.createErrorResponse(
-        `Failed to save scene: ${error?.message || 'Unknown error'}`,
-        [
-          'Ensure Godot is installed correctly',
-          'Check if the GODOT_PATH environment variable is set correctly',
-          'Verify the project path is accessible',
-        ]
-      );
+      return this.operationFailed('save scene', error);
     }
   }
 
@@ -1941,7 +1932,7 @@ class GodotServer {
       );
     }
 
-    if (!this.validatePath(args.projectPath) || !this.validatePath(args.filePath)) {
+    if (!this.validatePath(args.projectPath) || !this.validateFile(args.filePath)) {
       return this.createErrorResponse(
         'Invalid path',
         ['Provide valid paths without ".." or other potentially unsafe characters']
@@ -1985,8 +1976,7 @@ class GodotServer {
       }
 
       // Get Godot version to check if UIDs are supported
-      const { stdout: versionOutput } = await execFileAsync(this.godotPath!, ['--version']);
-      const version = versionOutput.trim();
+      const version = await this.version(this.godotPath);
 
       if (!this.isGodot44OrLater(version)) {
         return this.createErrorResponse(
@@ -2004,17 +1994,7 @@ class GodotServer {
       };
 
       // Execute the operation
-      const { stdout, stderr } = await this.executeOperation('get_uid', params, args.projectPath);
-
-      if (stderr && stderr.includes('Failed to')) {
-        return this.createErrorResponse(
-          `Failed to get UID: ${stderr}`,
-          [
-            'Check if the file is a valid Godot resource',
-            'Ensure the file path is correct',
-          ]
-        );
-      }
+      const stdout = await this.executeOperation('get_uid', params, args.projectPath);
 
       return {
         content: [
@@ -2025,14 +2005,7 @@ class GodotServer {
         ],
       };
     } catch (error: any) {
-      return this.createErrorResponse(
-        `Failed to get UID: ${error?.message || 'Unknown error'}`,
-        [
-          'Ensure Godot is installed correctly',
-          'Check if the GODOT_PATH environment variable is set correctly',
-          'Verify the project path is accessible',
-        ]
-      );
+      return this.operationFailed('get UID', error);
     }
   }
 
@@ -2085,8 +2058,7 @@ class GodotServer {
       }
 
       // Get Godot version to check if UIDs are supported
-      const { stdout: versionOutput } = await execFileAsync(this.godotPath!, ['--version']);
-      const version = versionOutput.trim();
+      const version = await this.version(this.godotPath);
 
       if (!this.isGodot44OrLater(version)) {
         return this.createErrorResponse(
@@ -2104,35 +2076,19 @@ class GodotServer {
       };
 
       // Execute the operation
-      const { stdout, stderr } = await this.executeOperation('resave_resources', params, args.projectPath);
-
-      if (stderr && stderr.includes('Failed to')) {
-        return this.createErrorResponse(
-          `Failed to update project UIDs: ${stderr}`,
-          [
-            'Check if the project is valid',
-            'Ensure you have write permissions to the project directory',
-          ]
-        );
-      }
+      const stdout = await this.executeOperation('resave_resources', params, args.projectPath, 1800000);
+      const skipped = Number(stdout.match(/^- Scenes skipped.*: (\d+)/m)?.[1] ?? 0);
 
       return {
         content: [
           {
             type: 'text',
-            text: `Project UIDs updated successfully.\n\nOutput: ${stdout}`,
+            text: `${skipped ? `Project UIDs updated, except in ${skipped} skipped scene(s).` : 'Project UIDs updated successfully.'}\n\nOutput: ${stdout}`,
           },
         ],
       };
     } catch (error: any) {
-      return this.createErrorResponse(
-        `Failed to update project UIDs: ${error?.message || 'Unknown error'}`,
-        [
-          'Ensure Godot is installed correctly',
-          'Check if the GODOT_PATH environment variable is set correctly',
-          'Verify the project path is accessible',
-        ]
-      );
+      return this.operationFailed('update project UIDs', error);
     }
   }
 
