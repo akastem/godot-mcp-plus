@@ -20,6 +20,13 @@ export function parseReport(xml){
   const skipped=cases.filter(c=>c.skipped&&!c.failed).length;
   return {total:cases.length,passed:cases.length-failures.length-skipped,failed:failures.length,skipped,failures};
 }
+// gdUnit4 writes no report when a suite does not compile or nothing is found.
+export function explainMissing(log,exit_code){
+  const errors=[...new Set([...log.matchAll(/SCRIPT ERROR: (.+)\r?\n\s+at: .*?\((res:\/\/[^)]+)\)/g)].map(m=>m[2]+': '+m[1].trim()))].slice(0,20);
+  if(errors.length)return {error:'A script does not compile, so gdUnit4 ran no tests. See script_errors.',script_errors:errors};
+  if(exit_code===0)return {error:'gdUnit4 found no tests in this folder.'};
+  return {error:'gdUnit4 wrote no report. See log.'};
+}
 export function runGdUnit(root,exe,test_dir='res://test',timeout=600000){
   if(!exe)throw Error('Set GODOT_PATH to run gdUnit4');
   if(!/^res:\/\/[^:\\]*$/.test(test_dir)||test_dir.split('/').includes('..')||!fs.existsSync(join(root,test_dir.slice(6))))throw Error('Test path not found: '+test_dir);
@@ -30,15 +37,17 @@ export function runGdUnit(root,exe,test_dir='res://test',timeout=600000){
     const child=spawn(exe,['--headless','--path',root,'-s','res://'+tool,'--ignoreHeadlessMode','-c','-a',test_dir,'-rd','res://'+report,'-rc','1'],
       {stdio:['ignore','pipe','pipe'],windowsHide:true,timeout});
     const keep=data=>{log=(log+data).slice(-200000);};
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data',keep);
     child.stderr.on('data',keep);
     child.once('error',fail);
     child.once('close',(exit_code,signal)=>{
       const files=fs.readdirSync(join(root,report),{recursive:true}).filter(f=>/results\.xml$/.test(f));
-      const tail=log.replace(/\x1b\[[\d;]*m/g,'').slice(-3000);
-      if(!files.length)return ok({ok:false,framework:'gdunit4',error:signal?'Timed out after '+timeout/1000+' s':'gdUnit4 wrote no report. See log.',exit_code,log:tail});
+      const clean=log.replace(/\x1b\[[\d;]*[A-Za-z]/g,''),tail=clean.slice(-3000);
+      if(!files.length)return ok({ok:false,framework:'gdunit4',...(signal?{error:'Timed out after '+timeout/1000+' s'}:explainMissing(clean,exit_code)),exit_code,log:tail});
       const result=parseReport(fs.readFileSync(join(root,report,files.at(-1)),'utf8'));
-      ok({ok:true,framework:'gdunit4',test_dir,...result,all_passed:result.total>0&&!result.failed&&exit_code!==null&&exit_code<100||exit_code===101&&!result.failed,exit_code,report:'res://'+report+'/'+files.at(-1).replaceAll('\\','/'),log:tail});
+      ok({ok:true,framework:'gdunit4',test_dir,...result,all_passed:result.total>0&&!result.failed&&exit_code!==null&&exit_code<100||exit_code===101&&!result.failed,exit_code,...(exit_code===101?{warning:'gdUnit4 reports warnings, usually orphan nodes. See log.'}:{}),report:'res://'+report+'/'+files.at(-1).replaceAll('\\','/'),log:tail});
     });
   });
 }
