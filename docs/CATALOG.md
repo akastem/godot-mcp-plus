@@ -244,20 +244,20 @@ All 231 commands of the bridge and where they are handled. Decision: existing = 
 
 | Command | Group | Source | Description |
 | --- | --- | --- | --- |
-| launch_editor | standalone | src/index.ts#L990 | Standalone Godot process (outside live editor). Launch Godot editor for a specific project |
-| run_project | standalone | src/index.ts#L1068 | Standalone Godot process (outside live editor). Run the Godot project and capture output |
-| get_debug_output | standalone | src/index.ts#L1164 | Standalone Godot process (outside live editor). Get the output and errors of the project started by run_project, also after it ended |
-| stop_project | standalone | src/index.ts#L1194 | Standalone Godot process (outside live editor). Stop the currently running Godot project |
-| get_godot_version | standalone | src/index.ts#L1229 | Standalone Godot process (outside live editor). Get the installed Godot version |
-| list_projects | standalone | src/index.ts#L1270 | Standalone Godot process (outside live editor). List Godot projects in a directory |
-| get_project_info | standalone | src/index.ts#L1384 | Standalone Godot process (outside live editor). Retrieve metadata about a Godot project |
-| create_scene | standalone | src/index.ts#L1484 | Standalone Godot process (outside live editor). Create a new Godot scene file |
-| add_node | standalone | src/index.ts#L1567 | Standalone Godot process (outside live editor). Add a node to an existing scene |
-| load_sprite | standalone | src/index.ts#L1670 | Standalone Godot process (outside live editor). Load a sprite into a Sprite2D node |
-| export_mesh_library | standalone | src/index.ts#L1774 | Standalone Godot process (outside live editor). Export a scene as a MeshLibrary resource |
-| save_scene | standalone | src/index.ts#L1869 | Standalone Godot process (outside live editor). Save changes to a scene file |
-| get_uid | standalone | src/index.ts#L1969 | Standalone Godot process (outside live editor). Get the UID for a specific file in a Godot project (for Godot 4.4+) |
-| update_project_uids | standalone | src/index.ts#L2078 | Standalone Godot process (outside live editor). Update UID references in a Godot project by resaving resources (for Godot 4.4+) |
+| launch_editor | standalone | src/index.ts#L933 | Standalone Godot process (outside live editor). Launch Godot editor for a specific project |
+| run_project | standalone | src/index.ts#L1011 | Standalone Godot process (outside live editor). Run the Godot project and capture output |
+| get_debug_output | standalone | src/index.ts#L1107 | Standalone Godot process (outside live editor). Get the output and errors of the project started by run_project, also after it ended |
+| stop_project | standalone | src/index.ts#L1137 | Standalone Godot process (outside live editor). Stop the currently running Godot project |
+| get_godot_version | standalone | src/index.ts#L1172 | Standalone Godot process (outside live editor). Get the installed Godot version |
+| list_projects | standalone | src/index.ts#L1213 | Standalone Godot process (outside live editor). List Godot projects in a directory |
+| get_project_info | standalone | src/index.ts#L1327 | Standalone Godot process (outside live editor). Retrieve metadata about a Godot project |
+| create_scene | standalone | src/index.ts#L1427 | Standalone Godot process (outside live editor). Create a new Godot scene file |
+| add_node | standalone | src/index.ts#L1510 | Standalone Godot process (outside live editor). Add a node to an existing scene |
+| load_sprite | standalone | src/index.ts#L1613 | Standalone Godot process (outside live editor). Load a sprite into a Sprite2D node |
+| export_mesh_library | standalone | src/index.ts#L1717 | Standalone Godot process (outside live editor). Export a scene as a MeshLibrary resource |
+| save_scene | standalone | src/index.ts#L1812 | Standalone Godot process (outside live editor). Save changes to a scene file |
+| get_uid | standalone | src/index.ts#L1912 | Standalone Godot process (outside live editor). Get the UID for a specific file in a Godot project (for Godot 4.4+) |
+| update_project_uids | standalone | src/index.ts#L2021 | Standalone Godot process (outside live editor). Update UID references in a Godot project by resaving resources (for Godot 4.4+) |
 | catalog_groups | catalog | src/catalog.js#L192 | List groups, enable or disable groups for this session. Use all to select every group or reset for the original surface. |
 | catalog_find | catalog | src/catalog.js#L193 | Search all commands, including hidden ones, by words from the name, purpose or group. An exact name or up to three matches come with the input schema. |
 | catalog_call | catalog | src/catalog.js#L194 | Run any command found by catalog_find, published or not. args follow its input schema |

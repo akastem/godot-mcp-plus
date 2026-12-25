@@ -58,6 +58,8 @@ build/               Compiled output, generated
 | `node tests/gdunit.mjs` | Real gdUnit4. Set `GDUNIT_DIR` to its `addons/gdUnit4` folder |
 | `node tests/lighting.mjs <folder>`, `npm run test:writes` | Written for the maintainer's own game projects, which are not published |
 
+`node tests/evidence.mjs` rebuilds `docs/VERIFICATION.md` from the traces of these suites. `node tests/reconnect.mjs` checks the registration of a client, pass it as JSON on stdin. `build/qa` can be deleted at any time.
+
 Do not run two suites at once on projects with the same name in `project.godot`: they share `user://` and the Vulkan pipeline cache.
 
 ### Adding a command
