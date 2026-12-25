@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 import { VERSION } from './version.js';
 import { publication } from './catalog.js';
 import { catalog, callLive } from './live.js';
-import { join, dirname, basename, normalize } from 'path';
+import { join, dirname, basename, normalize, resolve } from 'path';
 import { existsSync, readdirSync, mkdirSync } from 'fs';
 import { spawn, execFile } from 'child_process';
 import { promisify } from 'util';
@@ -276,6 +276,15 @@ class GodotServer {
       this.validatedPaths.set(path, false);
       return false;
     }
+  }
+
+  /**
+   * Run a terminal command instead of the MCP server
+   */
+  async command(name: string, project?: string) {
+    await this.detectGodotPath();
+    const { cli } = await import('./doctor.js');
+    process.exit(cli(name, this.godotPath ?? undefined, project && resolve(project)));
   }
 
   /**
@@ -2199,9 +2208,13 @@ class GodotServer {
   }
 }
 
-// Create and run the server
+// Create and run the server, or answer `doctor [project]` and `setup [project]`
 const server = new GodotServer();
-server.run().catch((error: unknown) => {
+const [command, project] = process.argv.slice(2);
+const start = command === 'doctor' || command === 'setup'
+  ? server.command(command, project)
+  : server.run();
+start.catch((error: unknown) => {
   const errorMessage = error instanceof Error ? error.message : 'Unknown error';
   console.error('Failed to run server:', errorMessage);
   process.exit(1);

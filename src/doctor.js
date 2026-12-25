@@ -1,0 +1,60 @@
+// Checks of the machine and of one project, without starting an editor.
+import fs from 'node:fs';
+import {join,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {spawnSync} from 'node:child_process';
+import {VERSION} from './version.js';
+import {addonState,openEditor,ensureAddon} from './live.js';
+
+const entry=join(dirname(fileURLToPath(import.meta.url)),'index.js').replaceAll('\\','/');
+const run=(cmd,args)=>{
+  const r=spawnSync(cmd,args,{encoding:'utf8',windowsHide:true,timeout:15000});
+  return r.status===0?r.stdout.trim():null;
+};
+export function inspect(exe,projectPath){
+  const checks=[];
+  const add=(name,ok,detail,fix)=>checks.push({name,ok,detail,...(ok?{}:{fix})});
+  const godot=exe?run(exe,['--version']):null;
+  const [major,minor]=(godot??'').split('.').map(Number);
+  add('server',true,'godot-mcp-plus '+VERSION+', Node '+process.versions.node);
+  add('godot',!!godot&&major===4,godot?godot+' at '+exe:'Cannot run '+(exe||'Godot'),'Set GODOT_PATH to a Godot 4 executable');
+  if(godot&&major===4&&minor<7)add('godot_version',false,'Tested on 4.7.2 and 4.8','Some commands report that they need a newer Godot');
+  if(!projectPath)return {ok:checks.every(c=>c.ok),checks};
+  const config=join(projectPath,'project.godot');
+  const text=fs.existsSync(config)?fs.readFileSync(config,'utf8'):'';
+  add('project',/^config_version\s*=\s*5\s*$/m.test(text),text?config:'No project.godot in '+projectPath,'Pass the folder of a Godot 4 project');
+  if(!text)return {ok:false,checks};
+  const addon=addonState(projectPath),pid=openEditor(projectPath);
+  const install=pid?'Close the editor, then call live_open with install=true':'Call live_open with install=true';
+  add('addon',addon.state==='current',{current:'Installed',outdated:'Older version '+addon.version,missing:'Not installed',foreign:'addons/godot_mcp belongs to another server'}[addon.state],
+    addon.state==='foreign'?'Move addons/godot_mcp away first, nothing is overwritten':install);
+  const enabled=addon.enabled||!!pid;
+  if(addon.state==='current')add('addon_enabled',enabled,enabled?'Enabled':'Disabled in project.godot','Enable Godot MCP in Project Settings > Plugins, or '+install.toLowerCase());
+  add('editor',true,pid?'Open, process '+pid+', live_open joins it':'No open editor with the addon, live_open starts one');
+  const csharp=fs.readdirSync(projectPath).filter(f=>f.endsWith('.csproj'));
+  if(csharp.length){
+    add('dotnet_godot',/mono/.test(godot??''),csharp[0],'This project uses C#, set GODOT_PATH to the .NET edition of Godot');
+    const sdk=run('dotnet',['--list-sdks']),need=minor>=8?10:8;
+    const versions=(sdk??'').split('\n').map(l=>parseInt(l)).filter(Boolean);
+    add('dotnet_sdk',versions.some(v=>v>=need),sdk?.replaceAll(/\r?\n/g,', ')||'Not found','Install .NET SDK '+need+' or newer');
+  }
+  return {ok:checks.every(c=>c.ok),checks};
+}
+
+export function cli(command,exe,project){
+  if(command==='doctor'){
+    const report=inspect(exe,project);
+    for(const c of report.checks)console.log((c.ok?'ok    ':'FAIL  ')+c.name+': '+c.detail+(c.fix?'\n      '+c.fix:''));
+    return report.ok?0:1;
+  }
+  if(project){
+    if(openEditor(project))throw Error('Close the editor of this project first');
+    const backup=ensureAddon(fs.realpathSync(project),true);
+    console.log(backup?'Addon installed. Backup of project.godot: '+backup:'Addon is already installed.');
+  }
+  const path=(exe??'').replaceAll('\\','/');
+  console.log(['','Claude Code:','claude mcp add godot -s user -e "GODOT_PATH='+path+'" -- node "'+entry+'"',
+    '','Codex:','codex mcp add godot --env "GODOT_PATH='+path+'" -- node "'+entry+'"',
+    '','Other clients:',JSON.stringify({mcpServers:{godot:{command:'node',args:[entry],env:{GODOT_PATH:path}}}},null,2)].join('\n'));
+  return 0;
+}

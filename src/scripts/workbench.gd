@@ -70,6 +70,8 @@ func _track_breakpoints(finish: bool) -> Dictionary:
 	return {"ok":true,"tracked":breakpoint_rows.size()}
 
 func dispatch(method: String, args: Dictionary, execute: Callable) -> Dictionary:
+	if method == "workbench._editor_ports":
+		return preload("res://addons/godot_mcp/attach.gd").ports()
 	if method == "workbench._breakpoint_rows":
 		return _track_breakpoints(args.get("finish",false))
 	var extra := method.begins_with("workbench.")

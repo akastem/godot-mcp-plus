@@ -35,10 +35,11 @@ export const liveTools = [
   ...shaderTools,
   editorPanel,
   ...runtimeFX,
-  custom('open','Launch a trusted Godot 4 project in an isolated live editor session. Close any other editor for that project first. Set install=true once to copy the addon, back up project.godot and enable the plugin + debug autoload. Optional scene is res://*.tscn.',{
-    projectPath:{type:'string',description:'Absolute project directory'},scene:str,install:{type:'boolean'}
+  custom('open','Connect to a trusted Godot 4 project. Joins its editor if it is already open with the addon, otherwise starts one. Set install=true once to add the addon: a closed project gets it with a backup of project.godot, for an open editor pass attach=true as well and enable the plugin there. Never replaces a foreign addon.',{
+    projectPath:{type:'string',description:'Absolute project directory'},scene:str,install:{type:'boolean'},
+    attach:{type:'boolean',description:'Default: join the editor of this project if it is open with the addon, else start one. true only joins, false always starts.'}
   },['projectPath']),
-  custom('status','Check this server’s editor and runtime connections, project path and editor process exit status.'),
+  custom('status','Check this server’s editor and runtime connections, project path and editor process exit status. With projectPath also check Godot, the addon, an open editor and .NET for that project, with a fix for each problem.',{projectPath:str}),
   custom('scenario','On a running game: capture a baseline, replay frame-indexed live_send_input events, wait, capture and compare, then assert optional node properties and pixel thresholds. Returns a failed MCP result if an assertion fails.',{
     watch:{type:'object',properties:watchFields,required:['node_path','frames'],additionalProperties:false},
     ui:{type:'array',maxItems:32,items:{type:'object',properties:{click:str,text:str,frames:{type:'integer',minimum:1,maximum:600}},additionalProperties:false}},
@@ -62,7 +63,7 @@ for(const name of ['camera','performance','intersections','shader_lab','studio',
 const addonPath = 'res://addons/godot_mcp/';
 const plugin = addonPath+'plugin.cfg';
 const autoload = '*'+addonPath+'runtime/mcp_runtime.gd';
-const marker = 'live-probe-1.3.0-v9';
+const marker = 'live-probe-1.3.0-v10';
 function patch(file,from,to) {
   const src = fs.readFileSync(file,'utf8').replaceAll('\r\n','\n');
   if (src.split(from).length!==2) throw Error('Incompatible upstream addon: '+file);
@@ -113,7 +114,30 @@ function prepare(dir) {
   patch(runtime,'k.physical_keycode = OS.find_keycode_from_string(keystr)',
     'k.physical_keycode = OS.find_keycode_from_string(keystr)\n\t\t\t\tif not desc.has("keycode"):\n\t\t\t\t\tk.keycode = k.physical_keycode');
   const guard = 'OS.get_environment("GODOT_LIVE_PROOF").is_empty()';
-  patch(join(dir,'plugin.gd'),'func _enter_tree() -> void:', 'func _enter_tree() -> void:\n\tif '+guard+':\n\t\treturn');
+  fs.copyFileSync(join(here,'scripts/attach.gd'),join(dir,'attach.gd'));
+  patch(join(dir,'plugin.gd'),'func _enter_tree() -> void:',[
+    'var _attach: Node',
+    'func _enter_tree() -> void:',
+    '\t_attach = preload("res://addons/godot_mcp/attach.gd").new()',
+    '\t_attach.session_found.connect(_join_session)',
+    '\tadd_child(_attach)',
+    '\tif '+guard+':',
+    '\t\treturn',
+    '\t_start_mcp()',
+    '',
+    'func _join_session() -> void:',
+    '\tif _mcp_client:',
+    '\t\t_mcp_client.disconnect_from_server()',
+    '\t\t_mcp_client.connect_to_server()',
+    '\telse:',
+    '\t\t_start_mcp()',
+    '',
+    'func _start_mcp() -> void:'].join('\n'));
+  patch(join(dir,'plugin.gd'),'func _on_disconnected() -> void:',[
+    'func _on_disconnected() -> void:',
+    '\tif _attach.joined:',
+    '\t\t_mcp_client.disconnect_from_server()',
+    '\t\t_attach.leave()'].join('\n'));
   patch(runtime,'if OS.get_cmdline_user_args().has("--no-mcp"):', 'if not OS.has_feature("editor") or '+guard+' or OS.get_cmdline_user_args().has("--no-mcp"):');
   patch(runtime,'\t\tset_process(false)\n\t\tset_physics_process(false)','\t\tprocess_mode = Node.PROCESS_MODE_DISABLED');
   for(const [file,decl] of [[runtime,'var args = msg.get("args", {})'],[join(dir,'mcp_client.gd'),'var args: Dictionary = message.get(&"args", {})']]) {
@@ -164,9 +188,11 @@ function enable(text,section,key,transform) {
 
 // Upgrade only managed files with known hashes. Preserve all unrelated files.
 function migrate(dir,backup,version) {
-  if(version==='live-probe-1.3.0-v8'){
+  if(['live-probe-1.3.0-v8','live-probe-1.3.0-v9'].includes(version)){
     if(fs.lstatSync(join(dir,'pro')).isSymbolicLink())throw Error('Invalid managed directory');
-    return replaceManaged(dir,backup,[],{'pro/workbench.gd':'4b8bd55cfb299dab5a2557cb7e0454f7db08f1c6bf6cdb2f7f916435e5e3674d'});
+    return replaceManaged(dir,backup,['attach.gd'],{
+      'plugin.gd':'eaa52d5fc6f19e3ca200e6250d8ab34d19c0ede982128c93adb858761b33610a',
+      'pro/workbench.gd':version.endsWith('8')?'4b8bd55cfb299dab5a2557cb7e0454f7db08f1c6bf6cdb2f7f916435e5e3674d':'af4482a5eece782c02e1babd3a1c276d583e223286eb8b6636c7d448108bf6e0'});
   }
   const v7=version==='live-probe-1.3.0-v7';
   const v2=version==='live-probe-1.3.0-v2';
@@ -197,7 +223,7 @@ function migrate(dir,backup,version) {
   if(!v5&&!v6&&!v7)added.push('runtime/shader_lab.gd');
   if(!v6&&!v7)added.push('runtime/studio.gd','runtime/studio_play.gd');
   if(v6||v7)hashes['runtime/studio_play.gd']='596870933b37ecce395fb839e158398a5ab2372014af5c0a58051d2ef0341791';
-  added.push('pro');
+  added.push('pro','attach.gd');
   hashes['tools/project_tools.gd']='7be900a287cc4b6eae869cb3ca55f303b40c1071e280431098f9639aef2eb2be';
   hashes['tools/scene_tool_base.gd']='055732deee28a1cc7b8673dee16d924c3f7b152e68f8150036f2b5b9aa75f394';
   hashes['tools/script_tools.gd']='32469d93b6bc11753b730b4cc57b68302f48ce31a01e8b3736fafe6984cd7488';
@@ -240,14 +266,30 @@ function replaceManaged(dir,backup,added,hashes){
   }
 }
 
-function ensureAddon(root,install) {
+const older=[1,2,3,4,5,6,7,8,9].map(v=>'live-probe-1.3.0-v'+v);
+export function addonState(root){
+  const dir=join(root,'addons/godot_mcp'),file=join(dir,'.live-version');
+  const version=fs.existsSync(file)?fs.readFileSync(file,'utf8'):'';
+  const state=!fs.existsSync(dir)?'missing':version===marker?'current':older.includes(version)?'outdated':'foreign';
+  const config=fs.readFileSync(join(root,'project.godot'),'utf8');
+  return {state,version,enabled:/^enabled\s*=.*addons\/godot_mcp\/plugin\.cfg/m.test(config)};
+}
+// The addon notes the process of every editor it runs in.
+export function openEditor(root){
+  try{
+    const {pid}=JSON.parse(fs.readFileSync(join(root,'.godot/mcp-editor.json'),'utf8'));
+    process.kill(pid,0);
+    return pid;
+  }catch(e){return e.code==='EPERM'?-1:null;}
+}
+export function ensureAddon(root,install) {
   const config=join(root,'project.godot'), addons=join(root,'addons'), dir=join(addons,'godot_mcp');
   for(const p of [config,addons,dir,join(root,'.godot'),join(root,'.godot','live-editor.log')]) if(fs.lstatSync(p,{throwIfNoEntry:false})?.isSymbolicLink()) throw Error('Refusing symlink '+p);
   const old=fs.readFileSync(config,'utf8');
   if(!/^config_version\s*=\s*5\s*$/m.test(old)) throw Error('Expected Godot 4 project.godot (config_version=5)');
   const exists=fs.existsSync(dir);
   const version=fs.existsSync(join(dir,'.live-version'))?fs.readFileSync(join(dir,'.live-version'),'utf8'):'';
-  const upgrade=['live-probe-1.3.0-v1','live-probe-1.3.0-v2','live-probe-1.3.0-v3','live-probe-1.3.0-v4','live-probe-1.3.0-v5','live-probe-1.3.0-v6','live-probe-1.3.0-v7','live-probe-1.3.0-v8'].includes(version);
+  const upgrade=older.includes(version);
   if(exists && !upgrade && version!==marker)
     throw Error('Existing addons/godot_mcp differs. No files replaced.');
   let next=enable(old,'autoload','MCPRuntime',v=>{
@@ -277,7 +319,7 @@ function ensureAddon(root,install) {
   return backup;
 }
 
-let services,bridge,proof,editor,opening=false,studioRoot;
+let services,bridge,proof,editor,attached,opening=false,studioRoot;
 process.stdin.once('end',()=>{services?.close();bridge?.stop();});
 async function open(args,exe) {
   if(opening || editor?.exitCode===null || bridge?.isConnected()) throw Error('Live editor already open. Close it before switching projects.');
@@ -285,7 +327,18 @@ async function open(args,exe) {
   const root=fs.realpathSync(args.projectPath);
   const scene=args.scene;
   if(scene && (!/^res:\/\/[^:\\]+\.tscn$/i.test(scene) || scene.split('/').includes('..') || !fs.existsSync(join(root,scene.slice(6))))) throw Error('Expected existing res:// scene');
-  const backup=ensureAddon(root,args.install===true);
+  const pid=args.attach===false?null:openEditor(root);
+  if(args.attach&&!pid){
+    if(!args.install||addonState(root).state!=='missing')throw Error('No open editor with an enabled Godot MCP addon. Open the project and enable it in Project Settings > Plugins, or omit attach to start an editor.');
+    // The open editor owns project.godot, so only new files are added here.
+    const addons=join(root,'addons'),staging=join(addons,'.live-'+randomUUID());
+    if(fs.lstatSync(addons,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('Refusing symlink '+addons);
+    prepare(staging);
+    fs.renameSync(staging,join(addons,'godot_mcp'));
+    return {connected:false,installed:true,next:'Switch to the open editor so that it scans the new files. Then enable Godot MCP in Project Settings > Plugins and call live_open again.'};
+  }
+  if(pid&&addonState(root).state!=='current')throw Error('The open editor runs an older addon. Save and close it, then call live_open with install=true.');
+  const backup=pid?undefined:ensureAddon(root,args.install===true);
   studioRoot=root;
   bridge?.stop();
   const secret=randomBytes(32).toString('hex');
@@ -298,6 +351,7 @@ async function open(args,exe) {
   bridge.invokeTool=(key,args)=>send(key,{...args,__proof:sessionProof});
   opening=true;
   try {
+    if(pid)return await joinEditor(root,pid,secret,scene);
     services=await editorServices();
     await bridge.start();
     const env={...process.env,...services.env,GODOT_MCP_PORT:String(bridge.getStatus().port),GODOT_MCP_SECRET:secret,GODOT_LIVE_PROOF:proof};
@@ -305,6 +359,7 @@ async function open(args,exe) {
     fs.mkdirSync(dirname(log),{recursive:true});
     const fd=fs.openSync(log,'a');
     let failure;
+    attached=undefined;
     try {
       editor=spawn(exe,['--editor','--path',root,...(setting('VERBOSE')==='1'?['--verbose']:[]),...services.argv,...(scene?[scene]:[])],{stdio:['ignore',fd,fd],windowsHide:true,env});
       editor.once('error',e=>{failure=e;});
@@ -317,6 +372,26 @@ async function open(args,exe) {
     }
     throw Error('Editor connection timeout; check live_status and '+log);
   } finally { opening=false; }
+}
+
+// Hands a one-time session to an editor that is already open.
+async function joinEditor(root,pid,secret,scene){
+  await bridge.start();
+  const file=join(root,'.godot/mcp-session.json'),tmp=file+'.'+randomUUID();
+  fs.writeFileSync(tmp,JSON.stringify({pid,time:Date.now()/1000,port:bridge.getStatus().port,secret,proof}),{flag:'wx',mode:0o600});
+  fs.renameSync(tmp,file);
+  try{
+    for(let i=0;i<100&&!bridge.isConnected();i++)await sleep(100);
+  }finally{fs.rmSync(file,{force:true});}
+  if(!bridge.isConnected()){
+    bridge.stop();
+    throw Error('The open editor (process '+pid+') did not answer. If it shows a dialog, close it. If it no longer runs, call live_open with attach=false.');
+  }
+  services=await editorServices(await bridge.invokeTool('workbench._editor_ports',{}));
+  editor=undefined;
+  attached=pid;
+  if(scene)await bridge.invokeTool('open_in_godot',{path:scene});
+  return {...bridge.getStatus(),attached:true,pid,log:null};
 }
 
 async function scenario(args) {
@@ -395,8 +470,9 @@ async function executeLive(name,args,exe,nested) {
     if(name==='live_open') result=await open(args,exe);
     else if(name==='live_status') result={
       ...(bridge?.getStatus()??{connected:false,runtimeConnected:false}),
-      editorRunning:!!editor && editor.exitCode===null && editor.signalCode===null,
-      editorExitCode:editor?.exitCode??null,editorSignal:editor?.signalCode??null
+      editorRunning:attached?!!bridge?.isConnected():!!editor && editor.exitCode===null && editor.signalCode===null,attached:!!attached,
+      editorExitCode:editor?.exitCode??null,editorSignal:editor?.signalCode??null,
+      ...(args.projectPath?{doctor:(await import('./doctor.js')).inspect(exe,args.projectPath)}:{})
     };
     else if(studioTools.some(t=>t.name===name)){
       await measure(async()=>{

@@ -24,6 +24,24 @@ npm ci
 }
 ```
 
+`node build/index.js setup` печатает готовые команды для Claude Code и Codex, а с папкой закрытого проекта ещё и ставит в него плагин. `node build/index.js doctor [проект]` проверяет Godot, плагин, открытый редактор и .NET и подсказывает, что исправить. То же самое агент получает через `live_status` с `projectPath`.
+
+## Открытый редактор
+
+`live_open` подключается к уже открытому редактору, если в нём включён плагин Godot MCP. Иначе он запускает редактор сам. Когда клиент закрывается, редактор остаётся открытым, и следующий сеанс подключается к нему снова.
+
+Плагин в открытый проект ставится так: `live_open` с `attach:true, install:true`, затем вернитесь в окно редактора и включите Godot MCP в Project Settings > Plugins. Сервер при этом не трогает `project.godot`. В закрытый проект плагин ставит `live_open` с `install:true`.
+
+## Сколько команд видит клиент
+
+| `GODOT_PLUS_CATALOG` | Команд | Токенов, примерно |
+|---|---|---|
+| `compact` | 11 | 2,6 тыс. |
+| `base`, по умолчанию | 108 | 20 тыс. |
+| `all`, по умолчанию в Codex | 323 | 65 тыс. |
+
+В любом режиме `catalog_find` ищет по всем командам, а `catalog_call` запускает найденное.
+
 ## Происхождение
 
 Проект продолжает [Coding-Solo/godot-mcp](https://github.com/Coding-Solo/godot-mcp) (Solomon Elias, MIT). Внутри используются [godot-mcp-bridge](https://github.com/TomasLucasUTN/godot-mcp-bridge) 1.3.0 (MIT, `BRIDGE-LICENSE.txt`) и дополнение [Godot MCP Pro](https://github.com/youichi-uda/godot-mcp-pro) 1.30.2 (MIT, `vendor/pro/LICENSE`). Раньше он назывался godot-mcp-studio.

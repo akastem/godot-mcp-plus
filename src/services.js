@@ -23,11 +23,13 @@ function listen(server){
     server.listen(0,'127.0.0.1',()=>ok(server.address().port));
   });
 }
-export async function editorServices(){
+export async function editorServices(existing){
   const sockets=[net.createServer(),net.createServer(),net.createServer()];
   let lsp,dap,remote;
   try{[lsp,dap,remote]=await Promise.all(sockets.map(listen));}
   finally{for(const socket of sockets)socket.close();}
+  // An editor that is already open keeps its own language and debug ports.
+  if(existing)({lsp,dap}=existing);
   // Bridge reads the port once at module load. Use a fresh instance per editor.
   const env={GODOT_MCP_LSP_PORT:String(lsp),GODOT_MCP_DAP_PORT:String(dap)};
   const previous={...process.env};
