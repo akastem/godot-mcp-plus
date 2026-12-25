@@ -56,6 +56,7 @@
     "audit": "npm run build && node tests/catalog.mjs --write",
     "test": "npm run build && node tests/catalog.mjs && node tests/batch.mjs && node tests/compact.mjs && node tests/install.mjs",
     "test:writes": "node tests/write_projects.mjs",
+    "test:frameworks": "node scripts/frameworks.js && node tests/frameworks.mjs --real",
     "test:leaks": "node tests/debug_cleanup.mjs 0 1 4 20",
     "test:godot": "node tests/coverage.mjs",
     "inspector": "npx @modelcontextprotocol/inspector build/index.js",

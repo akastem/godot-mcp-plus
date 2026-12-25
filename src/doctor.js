@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {VERSION} from './version.js';
+import {VERSION,engineVersion,otherVersion} from './version.js';
 import {addonState,openEditor,ensureAddon,removeAddon} from './live.js';
 
 const entry=join(dirname(fileURLToPath(import.meta.url)),'index.js').replaceAll('\\','/');
@@ -14,7 +14,7 @@ const run=(cmd,args)=>{
 export function inspect(exe,projectPath){
   const checks=[];
   const add=(name,ok,detail,fix)=>checks.push({name,ok,detail,...(ok?{}:{fix})});
-  const godot=exe?run(exe,['--version']):null;
+  const godot=exe?engineVersion(exe):null;
   const [major,minor]=(godot??'').split('.').map(Number);
   add('server',true,'godot-mcp-plus '+VERSION+', Node '+process.versions.node);
   add('godot',!!godot&&major===4,godot?godot+' at '+exe:'Cannot run '+(exe||'Godot'),'Set GODOT_PATH to a Godot 4 executable');
@@ -24,6 +24,9 @@ export function inspect(exe,projectPath){
   const text=fs.existsSync(config)?fs.readFileSync(config,'utf8'):'';
   add('project',/^config_version\s*=\s*5\s*$/m.test(text),text?config:'No project.godot in '+projectPath,'Pass the folder of a Godot 4 project');
   if(!text)return {ok:false,checks};
+  const other=otherVersion(text,godot);
+  if(other)add('project_version',false,'Saved with Godot '+other.project+', the server uses Godot '+other.engine+'. The editor would rewrite project.godot and may convert scenes and resources',
+    'Set GODOT_PATH to Godot '+other.project+', or call live_open with allow_upgrade=true to convert the project');
   const addon=addonState(projectPath),pid=openEditor(projectPath);
   const install=pid?'Close the editor, then call live_open with install=true':'Call live_open with install=true';
   add('addon',addon.state==='current',{current:'Installed',outdated:'Older version '+addon.version,missing:'Not installed',foreign:'addons/godot_mcp belongs to another server'}[addon.state],

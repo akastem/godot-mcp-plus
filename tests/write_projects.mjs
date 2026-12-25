@@ -1,6 +1,6 @@
 // Run from the repository root. Never launch Godot against the source directories.
 import fs from 'node:fs';
-import {resolve,join,basename,relative} from 'node:path';
+import {resolve,join,basename} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -8,8 +8,6 @@ import assert from 'node:assert/strict';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {catalog} from '../build/live.js';
-// Both suites expect the scenes of two specific projects, adapt the paths below to your own.
-assert(process.env.LIGHTING_PROJECT&&process.env.GAMEPLAY_PROJECT,'Set LIGHTING_PROJECT and GAMEPLAY_PROJECT');
 const base=resolve('build/qa');
 fs.mkdirSync(base,{recursive:true});
 const run=fs.mkdtempSync(join(base,'writes-'));
@@ -25,24 +23,14 @@ async function project(name,source,scene,steps,verify){
  const original=join(source,scene.slice(6));
  const untouched=[original,join(source,'project.godot'),join(source,name==='lighting'?'hall.gd':'scripts/combat_hud.gd')];
  const before=untouched.map(sha);
- fs.cpSync(source,root,{recursive:true,filter:p=>{
-   // Some Node versions pass extended-length paths to the filter.
-   const top=relative(source,p.replace(/^\\\\\?\\/,'')).split(/[\\/]/)[0];
-   if(!top)return true;
-   if(top.startsWith('.')||fs.lstatSync(p).isSymbolicLink())return false;
-   // The gameplay project references the exported GLBs under assets. The raw FBX animation
-   // sources in npc*/player are offline authoring inputs, outside the game.
-   return name==='lighting'||['project.godot','default_bus_layout.tres','scenes','assets','scripts'].includes(top);
- }});
+ fs.cpSync(source,root,{recursive:true,filter:p=>basename(p)!=='.godot'});
  write('qa_editor.gd','@tool\nextends Node\nfunc _process(_delta):\n\tif Engine.is_editor_hint() and FileAccess.file_exists("res://.godot/end-qa"):\n\t\tget_tree().quit()\n');
  write('qa_editor.tscn','[gd_scene format=3]\n[ext_resource type="Script" path="res://qa_editor.gd" id="1"]\n[node name="QA" type="Node"]\nscript = ExtResource("1")\n');
  if(name==='gameplay'){
-   fs.mkdirSync(file('tools'));
-   fs.copyFileSync(join(source,'tools/level_source.json'),file('tools/level_source.json'));
    write('qa_strings.csv','keys,en,fr\nQA_HEALTH,Health,Santé\n');
    fs.copyFileSync(file('scripts/combat_hud.gd'),file('qa_copy.txt'));
    write('qa_tiles.tscn',`[gd_scene format=3]
-[ext_resource type="Texture2D" path="res://assets/items/battery.svg" id="1"]
+[ext_resource type="Texture2D" path="res://assets/battery.svg" id="1"]
 [sub_resource type="TileSetAtlasSource" id="atlas"]
 texture = ExtResource("1")
 texture_region_size = Vector2i(20,20)
@@ -142,7 +130,7 @@ ${verify}
 }
 
 const hall='res://hall.tscn',hud='res://scenes/combat_hud.tscn';
-if(process.argv[2]!=='gameplay')await project('lighting',process.env.LIGHTING_PROJECT,hall,async(apply,call)=>{
+if(process.argv[2]!=='gameplay')await project('lighting','tests/hall',hall,async(apply,call)=>{
  const s={scene_path:hall},base={...s,parent_path:'.'};
  const add=(node_type,node_name)=>call('add_node',{...base,node_type,node_name});
  await apply('modify_node_property',{...s,node_path:'Sun',property_name:'light_energy',value:3.75});
@@ -183,14 +171,14 @@ if(process.argv[2]!=='gameplay')await project('lighting',process.env.LIGHTING_PR
 	check("set_bone_pose",rig.get_bone_count()>0 and rig.get_bone_pose_position(0)==Vector3(1,2,3))`);
 
 
-if(process.argv[2]!=='lighting')await project('gameplay',process.env.GAMEPLAY_PROJECT,hud,async(apply,call,file)=>{
+if(process.argv[2]!=='lighting')await project('gameplay','tests/hud',hud,async(apply,call,file)=>{
  const s={scene_path:hud},base={...s,parent_path:'.'};
  const add=(node_type,node_name)=>call('add_node',{...base,node_type,node_name});
  const script='res://scripts/combat_hud.gd';
- await apply('edit_script',{edit:{type:'snippet_replace',file:script,old_snippet:'var focus: Zombie',new_snippet:'var focus: Zombie # QA readout'}});
- await apply('rename_symbol_project_wide',{root:'res://scripts/',old_name:'zombie_row',new_name:'qa_enemy_row'});
+ await apply('edit_script',{edit:{type:'snippet_replace',file:script,old_snippet:'var focus: Enemy',new_snippet:'var focus: Enemy # QA readout'}});
+ await apply('rename_symbol_project_wide',{root:'res://scripts/',old_name:'enemy_row',new_name:'qa_row'});
  await apply('rename_file',{old_path:'res://qa_copy.txt',new_path:'res://qa_renamed.txt',update_references:false});
- assert.equal(sha(file('qa_renamed.txt')),sha(join(process.env.GAMEPLAY_PROJECT,'scripts/combat_hud.gd')));
+ assert.equal(sha(file('qa_renamed.txt')),sha('tests/hud/scripts/combat_hud.gd'));
  await apply('delete_file',{path:'res://qa_renamed.txt',confirm:true,create_backup:true});
  await apply('sync_localization',{csv_path:'res://qa_strings.csv'});
  await apply('set_anchor_preset',{...s,node_path:'Vitals',preset:'center'});
@@ -204,7 +192,7 @@ if(process.argv[2]!=='lighting')await project('gameplay',process.env.GAMEPLAY_PR
  await add('Sprite2D','BatterySprite');
  await add('AnimationPlayer','Player');
  const player={...s,node_path:'Player'};
- await apply('create_sprite_animation',{...player,sprite_path:'BatterySprite',animation_name:'battery',texture:'res://assets/items/battery.svg',hframes:2,fps:4});
+ await apply('create_sprite_animation',{...player,sprite_path:'BatterySprite',animation_name:'battery',texture:'res://assets/battery.svg',hframes:2,fps:4});
  await call('create_animation',{...player,animation_name:'unused'});
  await call('create_animation_tree',{...base,anim_player_path:'../Player'});
  const tree={...s,node_path:'AnimationTree'};
@@ -213,7 +201,8 @@ if(process.argv[2]!=='lighting')await project('gameplay',process.env.GAMEPLAY_PR
  await apply('remove_animation',{...player,animation_name:'unused'});
 },`	var src=FileAccess.get_file_as_string("res://scripts/combat_hud.gd")
 	check("edit_script",src.contains("# QA readout"))
-	check("rename_symbol_project_wide",src.count("qa_enemy_row")>=2 and not src.contains("zombie_row"))
+	var rows=FileAccess.get_file_as_string("res://scripts/rows.gd")
+	check("rename_symbol_project_wide",src.count("qa_row")==3 and rows.count("qa_row")==1 and not (src+rows).contains("enemy_row"))
 	check("rename_file",not FileAccess.file_exists("res://qa_copy.txt") and FileAccess.file_exists("res://qa_renamed.txt.bak"))
 	check("delete_file",not FileAccess.file_exists("res://qa_renamed.txt") and FileAccess.file_exists("res://qa_renamed.txt.bak"))
 	var locales=ProjectSettings.get_setting("internationalization/locale/translations",[])

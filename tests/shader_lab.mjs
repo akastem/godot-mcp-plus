@@ -7,7 +7,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
 const tests=dirname(fileURLToPath(import.meta.url));
-const dir=resolve(process.argv[2]||'live-results');
+const dir=resolve(process.argv[2]||'build/qa');
 fs.mkdirSync(dir,{recursive:true});
 const root=fs.mkdtempSync(join(dir,'shaders-'));
 console.log('PROJECT',root);
@@ -32,6 +32,7 @@ const bad='shader_type spatial;\nvoid fragment(){\n ALBEDO=unknown_symbol;\n}';
 const target={node_path:'Mint/Mesh',resource:'surface_0'};
 const name='test_snow';
 try {
+  await client.callTool({name:'catalog_groups',arguments:{action:'enable',groups:['shaders']}});
   assert.equal((await client.listTools()).tools.filter(t=>t.name.startsWith('live_shader_')).length,8);
   const saved=await call('library',{action:'save',code,name});
   assert.equal((await call('library',{action:'get',...saved})).code,code);

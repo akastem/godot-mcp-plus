@@ -42,14 +42,14 @@ try{
 
   // Without a cancellation the messages count up to the end.
   const seen=[];
-  await call('performance',{frames:120},{onprogress:p=>seen.push(p)});
+  await call('performance_measure',{frames:120},{onprogress:p=>seen.push(p)});
   console.log(JSON.stringify(seen));
   assert(seen.length>=2&&seen.every(p=>p.total===120&&/^Frame \d+ of 120$/.test(p.message)));
   grows(seen);
 
-  await cancel('performance',{frames:600},700,/^Frame \d+ of 600/);
+  await cancel('performance_measure',{frames:600},700,/^Frame \d+ of 600/);
   await cancel('gpu_profile',{frames:300,warmup:180});
-  await cancel('flicker',{frames:64,frame_step:9,stride:16});
+  await cancel('flicker_measure',{frames:64,frame_step:9,stride:16});
   await cancel('player_record',{name:'take',frames:600,events:[{at_frame:1,key:'Enter',pressed:true},{at_frame:599,key:'Enter',pressed:false}]});
   assert.equal(await held(),'false');
   // What a measurement changed is back before the next command runs.
@@ -88,12 +88,12 @@ try{
   await cancel('await_signal_runtime',{node_path:'/root/Lab',signal:'renamed',timeout_ms:20000});
   await cancel('script_profile',{seconds:20},1500,/^Second 1 of 20/);
   // A plan names its step, and its rollback still runs.
-  await cancel('batch',{steps:[{tool:'performance',args:{frames:30}},{tool:'performance',args:{frames:600}},{tool:'performance',args:{frames:600}}]},1800,/^Step 2 of 3: performance, frame \d+ of 600/);
+  await cancel('review_run',{steps:[{tool:'performance_measure',args:{frames:30}},{tool:'performance_measure',args:{frames:600}},{tool:'performance_measure',args:{frames:600}}]},1800,/^Step 2 of 3: performance_measure, frame \d+ of 600/);
 
   // Only the cancelled call ends, whether it runs or waits for its turn.
-  const long=call('performance',{frames:180});
+  const long=call('performance_measure',{frames:180});
   await sleep(100);
-  const stop=new AbortController(),waiting=call('performance',{frames:600},{signal:stop.signal}).then(()=>'done',()=>'cancelled');
+  const stop=new AbortController(),waiting=call('performance_measure',{frames:600},{signal:stop.signal}).then(()=>'done',()=>'cancelled');
   await sleep(200);
   stop.abort();
   assert.equal(await waiting,'cancelled');

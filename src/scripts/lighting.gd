@@ -2,6 +2,7 @@
 extends RefCounted
 
 const Job = preload("res://addons/godot_mcp/runtime/job.gd")
+const Picture = preload("res://addons/godot_mcp/runtime/picture.gd")
 
 # Runtime only. No path loading, Object.call or evaluation of user snippets.
 const NESTED = ["environment","attributes","camera_attributes","sky","sky_material",
@@ -26,13 +27,13 @@ func run(t: SceneTree, method: String, a: Dictionary) -> Dictionary:
 	root=tree.current_scene
 	if not root: return {"error":"Missing scene"}
 	match method:
-		"flicker": return await preload("res://addons/godot_mcp/runtime/flicker.gd").new().run(t,a)
+		"flicker_measure": return await preload("res://addons/godot_mcp/runtime/flicker.gd").new().run(t,a)
 		"light_inventory": return inventory()
 		"fx_inspect": return inspect_target(a)
 		"fx_apply": return apply(a,false)
 		"light_meter": return await meter(a)
 		"gpu_profile": return await profile(a)
-		"light_ray": return ray(a)
+		"light_trace": return ray(a)
 		"fx_compare":
 			if a.has("dry_run"): return {"error":"Use fx_apply for previews"}
 			var check=apply(a,true)
@@ -241,7 +242,7 @@ func profile(a):
 	RenderingServer.viewport_set_measure_render_time(vp,false)
 	if job.over():return {"error":Job.CANCELLED}
 	if not is_instance_valid(root) or tree.current_scene!=root:return {"error":"Scene switched"}
-	return {"cpu_ms":summary(cpu),"gpu_ms":summary(gpu),"frame_ms":summary(dt),"warmup":warm,"resolution":encode(Vector2(tree.root.get_texture().get_size())),"renderer":RenderingServer.get_current_rendering_method()}
+	return {"cpu_ms":summary(cpu),"gpu_ms":summary(gpu),"frame_ms":summary(dt),"warmup":warm,"resolution":encode(Vector2(Picture.size(tree.root))),"window":encode(Vector2(tree.root.size)),"scale_3d":tree.root.scaling_3d_scale,"renderer":RenderingServer.get_current_rendering_method()}
 
 func meter(a):
 	await RenderingServer.frame_post_draw
@@ -255,35 +256,14 @@ func meter(a):
 		if not num(n) or n!=int(n):return {"error":"Expected pixel coordinates"}
 	var rect=Rect2i(roi[0],roi[1],roi[2],roi[3])
 	if not rect.has_area() or not Rect2i(0,0,w,h).encloses(rect):return {"error":"Region outside image"}
-	var stride=maxi(1,ceili(sqrt(rect.get_area()/90000.0)))
-	var hist=[]
-	hist.resize(16);hist.fill(0)
-	var total=0
-	var dark=0
-	var hot=0
-	var sum=0.0
-	var heat=Image.create(ceili(float(rect.size.x)/stride),ceili(float(rect.size.y)/stride),false,Image.FORMAT_RGB8)
-	for y in range(rect.position.y,rect.end.y,stride):
-		for x in range(rect.position.x,rect.end.x,stride):
-			var c=img.get_pixel(x,y)
-			var l=c.get_luminance()
-			total+=1
-			sum+=l
-			hist[clampi(int(l*16),0,15)]+=1
-			var swatch=Color(l,l,l)
-			if l<.03:
-				dark+=1
-				swatch=Color(.06,.3,1)
-			if maxf(c.r,maxf(c.g,c.b))>=.98:
-				hot+=1
-				swatch=Color(1,.17,.03)
-			heat.set_pixel((x-rect.position.x)/stride,(y-rect.position.y)/stride,swatch)
+	var heat={} if a.get("heatmap",false) else null
+	var report=Picture.light(img,rect,heat)
 	var dir="res://.godot/live-frames/"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
 	var path=dir+str(Time.get_ticks_usec())+".png"
 	if img.save_png(path)!=OK:return {"error":"Cannot save frame"}
-	var report={"image":path,"display_luma":sum/total,"dark_pct":100.0*dark/total,"highlight_pct":100.0*hot/total,"histogram":hist,"samples":total,"stride":stride,"roi":roi}
-	if a.get("heatmap",false):report.base64_png=Marshalls.raw_to_base64(heat.save_png_to_buffer())
+	report.merge({"image":path,"roi":roi})
+	if heat!=null:report.base64_png=Marshalls.raw_to_base64(heat.image.save_png_to_buffer())
 	return report
 
 func ray(a):

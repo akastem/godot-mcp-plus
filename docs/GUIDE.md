@@ -2,13 +2,13 @@
 
 [All commands](CATALOG.md) · [Checks](VERIFICATION.md) · [Editor and game](LIVE.md) · [Diagnostics](LABS.md) · [Lighting](LIGHTING.md) · [Shaders](SHADER_LAB.md)
 
-The server publishes 327 commands: 310 `live_` commands for the open editor and the running game, 14 standalone commands and 3 `catalog_` commands.
+The server publishes 329 commands: 312 `live_` commands for the open editor and the running game, 14 `cli_` commands that start a Godot process of their own and 3 `catalog_` commands.
 
 ## Finding commands
 
-Clients see 108 commands by default. The rest are in 24 groups.
+Clients see 53 commands by default, enough to build and check an ordinary game: open a project, edit and save scenes and scripts, set up controls and collisions, run the game, send input, take pictures, read errors, measure the speed. The rest are in groups and are found by search.
 
-1. `catalog_find` with `{"query":"definition"}` searches all commands and returns their schemas.
+1. `catalog_find` with `{"query":"picture flickers"}` searches all commands. The first three results come with their schema. `{"group":"lighting"}` lists a group.
 2. `catalog_call` runs any command by name, also one that the client does not list:
 
 ```json
@@ -18,12 +18,25 @@ Clients see 108 commands by default. The rest are in 24 groups.
 3. `catalog_groups` without arguments lists the groups. This opens some of them:
 
 ```json
-{"action":"enable","groups":["code_intel","debug","testing"]}
+{"action":"enable","groups":["performance","debug","testing"]}
 ```
 
-`["all"]` opens everything, `disable` and `reset` close groups again. The server sends `tools/list_changed`. If the client keeps its old list, use `catalog_call`.
+Groups for looking at the picture and the game:
 
-Groups only change what is listed. They are not a permission system. In `catalog_call` a short name means a `live_` command, standalone commands are written as `standalone.get_uid`.
+| Group | Commands for |
+|---|---|
+| `performance` | Frame time, graphics card, scripts, draw calls, memory, geometry |
+| `lighting` | Lights, brightness, shadows, environment and effects |
+| `picture` | Flicker, z-fighting, diagnostic views, pictures from several cameras |
+| `shaders` | Compile, preview, compare and measure shaders |
+| `layout` | Distances, overlaps, placement on the ground |
+| `gameplay` | Input scenarios, recordings, checkpoints, navigation |
+| `animation`, `audio` | Clips, sliding feet, levels and events of sounds |
+| `reports` | Plans of several checks with an HTML report |
+
+`["all"]` opens everything, `disable` and `reset` close groups again. The server sends `tools/list_changed`. If the client keeps its old list, use `catalog_call`. Where a description names a command outside the current list, it adds `(via catalog_call)`.
+
+Groups only change what is listed. They are not a permission system. In `catalog_call` the prefix `live_` may be left out, `cli_` may not.
 
 `GODOT_PLUS_CATALOG` sets the first list: `compact`, `base` or `all`.
 
@@ -33,6 +46,7 @@ Groups only change what is listed. They are not a permission system. In `catalog
 2. Edit the scene. `live_save_scene` writes it to disk.
 3. `live_run_scene`, then input, screenshots and checks.
 4. `live_get_errors`, then `live_stop_scene`.
+5. `live_close_editor` if you no longer need the editor.
 
 `live_status` shows both connections, editor and game. With `projectPath` it also checks the setup.
 
@@ -42,20 +56,24 @@ Use a separate copy of the project for smoke tests, input recordings and bulk ed
 
 | Task | Command |
 |---|---|
-| Work with files without an open editor | Standalone commands such as `create_scene` and `add_node` |
+| Work with files without an open editor | `cli_` commands such as `cli_create_scene` and `cli_add_node` |
 | Work with the open editor, including unsaved changes | `live_` commands |
 | Read the current tab or any scene file | `live_scene_tree_dump`, `live_read_scene` |
 | Change one scene in the editor | `live_editor_batch_edit` |
-| Try changes in the running game and undo them | `live_scene_batch_edit` |
+| Try visual changes in the running game and undo them | `live_scene_batch_edit`, then `live_transaction`. `live_fx_apply` changes the same properties at once and without undo |
+| Change visual properties of the open scene | `live_set_material`, `live_assign_shader_material`, for everything else `live_fx_edit` |
 | Run GDScript in the editor, or in the running game | `live_editor_eval`, `live_game_eval` |
-| Move the game camera or the editor view | `live_camera`, `live_set_editor_camera` |
-| What takes the time: the frame, the graphics card or a script | `live_performance`, `live_gpu_profile`, `live_script_profile` |
+| Move the game camera or the editor view | `live_set_game_camera`, `live_set_editor_camera` |
+| Pictures over time, or from several places at one moment | `live_take_screenshot` with `count`, `live_camera_shots` |
+| What takes the time: the frame, the graphics card or a script | `live_performance_measure`, `live_gpu_profile`, `live_script_profile` |
+| What is expensive in the picture: geometry, a group of nodes, shadow cascades | `live_geometry_audit`, `live_performance_breakdown`, `live_cascade_profile` |
+| Cost of one visual change, or the best of several within a budget | `live_fx_compare`, `live_quality_optimizer` |
 | Class reflection or class documentation | `live_classdb_query`, `live_get_class_reference` |
 | Rename a symbol by meaning or as text | `live_gd_rename`, `live_rename_symbol_text` |
 | Repeat player movement in this run, or keep a bug as a file | `live_player_record`, `live_repro_record` |
 | Save the game state, or project files | `live_game_checkpoint`, `live_checkpoint_create` |
 
-Standalone commands keep inherited scenes, scene instances and UIDs. `create_scene`, and `save_scene` with `newPath`, replace an existing scene only with `overwrite:true`. `add_node` leaves the scene unchanged if a property does not exist or its value does not fit. `get_debug_output` also works after the game has ended and then shows its `exitCode`.
+`cli_` commands keep inherited scenes, scene instances and UIDs. `cli_create_scene`, and `cli_save_scene` with `newPath`, replace an existing scene only with `overwrite:true`. `cli_add_node` leaves the scene unchanged if a property does not exist or its value does not fit. `cli_get_debug_output` also works after the game has ended and then shows its `exitCode`.
 
 Some commands of godot-mcp-bridge were merged or got clearer names. The old names still work in `catalog_call`:
 
@@ -106,19 +124,30 @@ Some commands of godot-mcp-bridge were merged or got clearer names. The old name
 
 `freeze:true` also stops a normal run. Nodes with `PROCESS_MODE_ALWAYS` keep running. While time is stopped the game does not see `live_send_input`, pass input in `sequence`.
 
+## Arguments for the game
+
+`game_args` in `live_run_scene` starts the game with command line arguments, for example to reach a certain mode:
+
+```json
+{"scene":"res://main.tscn","game_args":["--level=2","--no-intro"]}
+```
+
+The game reads them with `OS.get_cmdline_user_args()`. Godot 4.5 and older need `attach_debugger:false` for this. The command refuses if the project setting `editor/run/main_run_args` has engine options, because Godot would ignore them in this combination. With `attach_debugger:false` the game starts without the arguments of the project.
+
 ## Tests
 
 `live_run_gut_tests` runs GUT or gdUnit4, whichever is installed. `framework` chooses one. For long suites pass `async:true`, poll `live_get_gut_status` and stop them with `live_cancel_job`.
 
-Checked with gdUnit4 6.2.3 on Godot 4.8. Good to know:
+Checked with gdUnit4 6.2.3 and GUT 9.7.1 on Godot 4.8. Good to know:
 
 - If one test file does not compile, gdUnit4 runs none of them. The answer lists `script_errors` with file and line.
 - Tests run without a window, so `InputEvent` does not reach the game. Check input with `live_run_scene` and `live_send_input`.
 - `warning` means that the tests passed but left orphan nodes.
+- When two strings differ, gdUnit4 may merge them in its message: `a < b` instead of the expected `other` is reported as `othera < b`.
 
 Other ways to test:
 
-- `live_scenario`: input, two pictures and exact checks in one call.
+- `live_scenario_run`: input, two pictures and exact checks in one call.
 - `live_watch`: subscribes to signals and properties before it acts and returns what happened on each frame. In `until` write vectors and colors as lists: `{"property":"position","equals":[0,1,0]}`.
 - `live_repro_record`, `live_repro_finish`, `live_repro_replay`: keep a bug as a file and replay it in a separate process.
 - `live_run_smoke_test`: random input from a seed. Look at `problems` and `not_tested` in the answer.
@@ -130,7 +159,7 @@ Other ways to test:
 
 ## Several commands in one plan
 
-`live_batch` and `live_review_plan` take short names:
+`live_review_run` and `live_review_plan` take short names:
 
 ```json
 {
@@ -143,7 +172,7 @@ Other ways to test:
 }
 ```
 
-By default temporary changes in the running game are undone after the plan. Set `temporary:false` for input, tests, shader and file commands. Call debugger commands directly, because they pause the game. They also work while a measurement or `live_scenario` waits for a game that stopped on a breakpoint. For long plans raise the timeout of the client. The status `running` does not mean success.
+By default temporary changes in the running game are undone after the plan. Set `temporary:false` for input, tests, shader and file commands. Call debugger commands directly, because they pause the game. They also work while a measurement or `live_scenario_run` waits for a game that stopped on a breakpoint. For long plans raise the timeout of the client. The status `running` does not mean success.
 
 ## Files and references
 

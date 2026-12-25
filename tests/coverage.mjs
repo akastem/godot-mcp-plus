@@ -6,6 +6,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
 import * as families from './families.mjs';
+import {framework} from './addons.mjs';
 const base=resolve('build/qa');
 fs.mkdirSync(base,{recursive:true});
 const root=fs.mkdtempSync(join(base,'coverage-in-a-folder-with-a-long-name-'));
@@ -13,14 +14,7 @@ console.log('PROJECT',root);
 const scene='res://lab.tscn',path='res://lab.gd';
 const file=p=>join(root,p);
 fs.cpSync('tests/fixture',root,{recursive:true});
-if(process.env.GUT_DIR)fs.cpSync(process.env.GUT_DIR,file('addons/gut'),{recursive:true});
-// GUT 9.5 reads a removed 4.7 setting into a typed bool. Only change the temp copy.
-if(process.env.GUT_DIR){
-  const loader=file('addons/gut/gut_loader.gd');
-  const source=fs.readFileSync(loader,'utf8');
-  const compat=source.replace("ProjectSettings.get(str(WARNING_PATH, 'exclude_addons'))","ProjectSettings.get_setting(str(WARNING_PATH, 'exclude_addons'),true)");
-  if(compat!==source){fs.writeFileSync(loader,compat);console.log('GUT compatibility fallback in test copy');}
-}
+fs.cpSync(framework('gut'),file('addons/gut'),{recursive:true});
 fs.mkdirSync(file('.godot/editor'),{recursive:true});
 // Godot DAP expects an editor cache entry even in a freshly generated project.
 fs.writeFileSync(file('.godot/editor/script_editor_cache.cfg'),'[res://lab.gd]\nstate={}\n');
@@ -39,7 +33,7 @@ sources/0 = SubResource("atlas")
 tile_set = SubResource("tiles")
 `);
 fs.mkdirSync(file('test'));
-if(process.env.GUT_DIR)fs.writeFileSync(file('test/test_add.gd'),'extends GutTest\nfunc test_sum():\n\tassert_eq(2+2,4)\n');
+fs.writeFileSync(file('test/test_add.gd'),'extends GutTest\nfunc test_sum():\n\tassert_eq(2+2,4)\n');
 fs.writeFileSync(file('export_presets.cfg'),'[preset.0]\nname="Test"\nplatform="Windows Desktop"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\n[preset.0.options]\narchitecture="x86_64"\n');
 fs.writeFileSync(file('strings.csv'),'keys,en,fr\nPLAY,Play,Jouer\n');
 fs.appendFileSync(file('lab.gd'),`
@@ -187,7 +181,6 @@ try{
    assert(fs.readFileSync(file('other.tscn'),'utf8').includes('visible = false'));
  });
  await group('GUT',async()=>{
-   if(!process.env.GUT_DIR){await call('run_gut_tests',{},true);return}
    const {job_id}=await call('run_gut_tests',{async:true});
    let status;
    for(let i=0;i<35;i++){
@@ -196,11 +189,13 @@ try{
      if(status.all_passed)break;
    }
    assert(status.all_passed);
-   const r=await call('batch',{temporary:false,steps:[{tool:'run_gut_tests'},{tool:'get_project_statistics'}]});
+   const r=await call('review_run',{temporary:false,steps:[{tool:'run_gut_tests'},{tool:'get_project_statistics'}]});
    assert(r.passed&&r.rows[0].data.all_passed);
    fs.writeFileSync(file('test/test_add.gd'),'extends GutTest\nfunc test_sum():\n\tassert_eq(2+2,5)\n');
-   const failing=await call('batch',{temporary:false,steps:[{tool:'run_gut_tests'}]});
+   const failing=await call('review_run',{temporary:false,steps:[{tool:'run_gut_tests'}]});
    assert(!failing.passed&&failing.rows[0].data.failed===1);
+   const stopped=await call('run_gut_tests',{async:true});
+   assert.equal((await call('cancel_job',{job_id:stopped.job_id})).status,'cancelled');
    fs.writeFileSync(file('test/test_add.gd'),'extends GutTest\nfunc test_sum():\n\tassert_eq(2+2,4)\n');
  });
  await group('navigation',async()=>{
@@ -246,6 +241,12 @@ try{
    assert.equal(status.status,'done');
    assert.equal(fs.readFileSync(file('.godot/test.pck')).subarray(0,4).toString(),'GDPC');
  });
+ await group('camera shots',async()=>{
+   await call('run_scene',{scene,wait_for_runtime:true,startup_timeout_ms:20000});
+   try{const shots=await call('camera_shots',{views:[{name:'one'},{position:[0,2,6],look_at:[0,0,0]}]});
+     assert(shots.views.length===2&&shots.camera_restored);}
+   finally{await call('stop_scene');}
+ });
  await group('debug',async()=>{
    await call('debug_set_breakpoints',{path,lines:[30]});
    await call('debug_launch',{scene,wait_ms:4000});
@@ -266,9 +267,9 @@ try{
  await group('attach',async()=>{assert((await call('debug_attach')).attached);await call('debug_disconnect')});
  await group('UI',async()=>{
    await call('dump_control_tree');await call('get_focused_control');
-   const result=await call('scenario',{watch:{node_path:'/root/Lab/HUD/Play',signals:['pressed'],frames:60,until:{signal:'pressed'},click:'Play'},ui:[{text:'Done',frames:6}]});
+   const result=await call('scenario_run',{watch:{node_path:'/root/Lab/HUD/Play',signals:['pressed'],frames:60,until:{signal:'pressed'},click:'Play'},ui:[{text:'Done',frames:6}]});
    assert.equal(result.observed.signals[0].source,'pressed');
-   await call('scenario',{watch:{node_path:'/root/Lab',properties:['ticks'],frames:4,until:{property:'ticks',equals:-1}}},true);
+   await call('scenario_run',{watch:{node_path:'/root/Lab',properties:['ticks'],frames:4,until:{property:'ticks',equals:-1}}},true);
  });
  await families.runtime(call,group);
  await group('watch',async()=>{
@@ -324,6 +325,7 @@ try{
  assert.equal((await client.listTools()).tools.length,before.length);
  await call('catalog_call',{name:'get_project_statistics'});
  assert.equal((await call('catalog_call',{name:'live_editor_eval',args:{code:'return 1'}})).return_value,'1');
+ assert((await call('catalog_call',{name:'live_close_editor',args:{discard_unsaved:true}})).closed);
 }finally{
  fs.writeFileSync(file('.godot/finish-test'),'quit');
  await sleep(1600);

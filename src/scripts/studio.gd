@@ -18,7 +18,7 @@ func execute(t:SceneTree,op:String,a:Dictionary):
     if not root:return {"error":"Missing scene"}
     vp=t.root
     cam=vp.get_camera_3d()
-    if op=="capabilities":
+    if op=="capabilities_check":
         return {"protocol":7,"engine":Engine.get_version_info().string,"renderer":RenderingServer.get_current_rendering_method(),"gpu":RenderingServer.get_video_adapter_name(),"adapter":t.get_first_node_in_group("mcp_qa")!=null}
     if op=="transaction":return transaction(a.action)
     if op=="scene_batch_edit":
@@ -27,10 +27,10 @@ func execute(t:SceneTree,op:String,a:Dictionary):
             edits.append_array(undo)
             undo=[]
         return info
-    if op in ["game_checkpoint","player_record","player_replay","interaction_test","navigation_test","animation_inspect","animation_scrub","animation_collision","foot_sliding_check","audio_analyze","audio_timeline"]:
+    if op in ["game_checkpoint","player_record","player_replay","interaction_test","navigation_test","animation_inspect","animation_scrub","animation_collision","foot_sliding_check","audio_analyze","audio_timeline_record"]:
         return await Gameplay.new().execute(t,op,a)
     if not cam:return {"error":"Active Camera3D required"}
-    var size=Vector2i(vp.get_texture().get_size())
+    var size=preload("res://addons/godot_mcp/runtime/picture.gd").size(vp)
     var roi=a.get("roi",[0,0,size.x,size.y])
     var rect=Rect2i(roi[0],roi[1],roi[2],roi[3])
     if not rect.has_area() or not Rect2i(Vector2i.ZERO,size).encloses(rect):return {"error":"Invalid ROI"}

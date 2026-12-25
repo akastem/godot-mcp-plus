@@ -59,7 +59,7 @@ func measure(tree:SceneTree,a:Dictionary,controlled,yaw:float):
 		if plane.normal.length()<.0001:return {"error":"Degenerate plane"}
 		plane=plane.normalized()
 	var vp=tree.root
-	var size=Vector2i(vp.get_texture().get_size())
+	var size=preload("res://addons/godot_mcp/runtime/picture.gd").size(vp)
 	var roi=a.get("roi",[0,0,size.x,size.y])
 	if not roi is Array or roi.size()!=4:return {"error":"roi = [x,y,width,height]"}
 	for v in roi:

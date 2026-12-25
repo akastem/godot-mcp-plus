@@ -88,8 +88,8 @@ try{
   for(const [args,why] of [[{every:3},/need count/],[{count:24,every:100},/at most/],[{count:2,roi:[700,0,200,50]},/roi is outside/],
     [{count:2,every:2,sequence:[{at_frame:2,event:key(true)}]},/at_frame/],[{count:1},/count/]])await refuse('take_screenshot',args,why);
   await refuse('batch_runtime',{operations:[{tool:'take_screenshot',args:{count:2}}]},/inside a batch/);
-  await refuse('batch',{steps:[{tool:'take_screenshot',args:{count:2,sequence:[{at_frame:0,event:key(true)}]}}]},/directly/);
-  const plan=await call('batch',{steps:[{tool:'take_screenshot',args:{count:3,every:2}}]});
+  await refuse('review_run',{steps:[{tool:'take_screenshot',args:{count:2,sequence:[{at_frame:0,event:key(true)}]}}]},/directly/);
+  const plan=await call('review_run',{steps:[{tool:'take_screenshot',args:{count:3,every:2}}]});
   assert.match(JSON.stringify(plan.rows),/"count":3/);
 
   // A free game stands still only while it is photographed, and runs on afterwards.

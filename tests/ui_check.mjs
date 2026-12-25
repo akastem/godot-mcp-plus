@@ -171,7 +171,7 @@ try{
   assert(r.checked>=4&&r.issues.length);
   for(const [args,why] of [[{locales:['de']},/No translation for de.*en, ru/],[{node_path:'/root/None'},/Node not found/],[{sizes:['big']},/pattern/],
     [{sizes:['1280x720'],locales:[]},/fewer/]])await refuse(args,why);
-  const plan=await call('batch',{steps:[{tool:'ui_check',args:{sizes:['1280x720']}}]});
+  const plan=await call('review_run',{steps:[{tool:'ui_check',args:{sizes:['1280x720']}}]});
   assert.equal(plan.passed,false);
   await call('step_frames',{frames:1,freeze:false});
   await call('stop_scene');

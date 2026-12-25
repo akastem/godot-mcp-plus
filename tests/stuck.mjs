@@ -37,14 +37,14 @@ try{
 
   await call('debug_set_breakpoints',{path,lines:[line]});
   await call('debug_launch',{scene,wait_ms:4000});
-  let scenario=raw('scenario',press);
+  let scenario=raw('scenario_run',press);
   await sleep(1500);
   const stack=await timed('stack trace on a breakpoint',5000,()=>call('debug_stack_trace'));
   assert.equal(stack.frames[0].line,line);
   await timed('continue',15000,()=>call('debug_continue'));
   await scenario;
   await call('send_input',{type:'key',key:'Right',pressed:false}).catch(()=>{});
-  scenario=raw('scenario',press);
+  scenario=raw('scenario_run',press);
   await sleep(1500);
   await timed('stop on a breakpoint',20000,()=>call('stop_scene'));
   assert.equal((await timed('scenario ends',5000,()=>scenario)).error,true);

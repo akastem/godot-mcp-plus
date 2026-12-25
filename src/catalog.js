@@ -16,6 +16,37 @@ export const watchFields={...node,signals:{...list(s),uniqueItems:true,maxItems:
   frames:{type:'integer',minimum:1,maximum:1200},until:schema({signal:s,property:s,equals:{}}),click:s,
   sequence:{...list(schema({at_frame:{type:'integer',minimum:0},event:o},['at_frame','event'])),maxItems:512}};
 const extras=[];
+const sources=new Map(allTools.map(t=>[t.name,t]));
+const words=s=>s.trim().split(/\s+/);
+// The default list: without these an ordinary game cannot be built, run and checked,
+// and no other command here does the same. tests/first_game.mjs builds one with nothing
+// else. All other commands are found through catalog_find.
+const base=new Set(words(`
+  open status create_scene scene_tree_dump read_scene add_node instance_scene remove_node rename_node set_node_properties batch_scene_edit
+  set_mesh set_sprite_texture setup_collision open_in_godot
+  list_dir read_file create_script edit_script attach_script connect_signal classdb_query configure_input_map
+  set_material save_scene undo_last execute_editor_script
+  run_scene stop_scene send_input step_frames query_runtime_node set_runtime_property game_eval take_screenshot get_errors get_console_log
+  scenario_run compare_screenshots scene_search validate_scripts
+  performance_measure gpu_profile light_inventory scene_batch_edit transaction
+  cli_run_project cli_get_debug_output cli_stop_project cli_get_project_info`));
+// Groups of the commands that do not come from the bridge.
+const ours=new Map(Object.entries({
+  session:'open status capabilities_check',
+  performance:'performance_measure gpu_profile performance_breakdown geometry_audit cascade_profile overdraw_analyze drawcall_analyze lod_analyze memory_analyze quality_optimizer fx_compare',
+  lighting:'light_inventory light_meter light_trace shadow_analyze fx_inspect fx_apply fx_edit',
+  picture:'flicker_measure motion_analyze artifact_bisect z_fighting_scan render_debug pixel_inspect set_game_camera',
+  layout:'scene_search scene_measure object_snap placement_validate scene_scatter intersection_scan scene_batch_edit transaction',
+  gameplay:'scenario_run player_record player_replay game_checkpoint game_regression interaction_test navigation_test',
+  animation:'animation_inspect animation_scrub animation_collision foot_sliding_check',
+  audio:'audio_analyze audio_timeline_record',
+  reports:'review_run review_plan review_report'
+}).flatMap(([group,keys])=>words(keys).map(key=>[key,group])));
+function groupOf(key){
+  const group=sources.has(key)?toolsetOf(key):key.startsWith('shader_')?'shaders':ours.get(key);
+  if(!group)throw Error('No group for '+key);
+  return group;
+}
 function add(group,key,description,fields,required=[],provider='workbench',published=key){
   extras.push({group,key,provider,tool:{name:'live_'+published,description,inputSchema:schema(fields,required)}});
 }
@@ -51,7 +82,15 @@ add('testing','ui_check','Check the interface of the RUNNING game on several scr
   locales:{...list({type:'string',minLength:2,maxLength:20}),minItems:1,maxItems:40,uniqueItems:true,description:'Default: all translations of the project, and the language of the texts without one. "pseudo" makes every text about a third longer, to test without a translation.'},
   node_path:{...s,description:'Only this part of the tree.'},settle_frames:{type:'integer',minimum:2,maximum:120,description:'Frames to wait after each change, 3 by default. Raise it if the interface moves into place with an animation.'},
   limit:{type:'integer',minimum:1,maximum:200},return_base64:{...b,description:'Return the picture too, not only its path. Default true.'}},[],'runtime');
-add('testing','script_profile','Find out which GDScript functions take the time of the RUNNING game: calls, own and total time per function, and the functions of the slowest frame. Uses the profiler of Godot, which slows the game down, so compare functions with each other and use live_performance for the frame rate.',{
+add('picture','camera_shots','Take pictures of the RUNNING game from a list of camera poses, for example the same views before and after a change of the light. Returns one numbered picture of all views and for each view its own full-size PNG and numbers: brightness, percentiles, contrast, saturation, draw calls. Game time stands still in the meantime. The camera comes back afterwards, what setup and code changed stays.',{
+  views:{...list(schema({name:{...s,pattern:'^[\\w-]{1,40}$'},position:vec,look_at:vec,fov:{type:'number',minimum:1,maximum:179},code:{...s,description:'GDScript before this view, like setup.'}})),minItems:1,maxItems:36,description:'World coordinates, fov in degrees. What a view leaves out stays as the camera had it at the start.'},
+  setup:{...s,description:'GDScript before the first view that sets weather, time of day or other state. A function body as in live_game_eval, with tree in scope.'},
+  node_path:{...s,description:'Camera3D to use. Default: the active one.'},
+  settle_frames:{type:'integer',minimum:2,maximum:300,description:'Rendered frames to wait before each picture, 12 by default. Raise it for global illumination, auto exposure or temporal effects.'},
+  folder:{...s,description:'res:// folder for the pictures, files of the same name are replaced. Default: a new one in res://.godot/live-frames.'},
+  return_base64:{...b,description:'Return the joined picture too, not only its path. Default true.'}},['views'],'runtime');
+add('editor','close_editor','Close the Godot editor that live_open has started, and the game in it. Refuses if there are unsaved changes, and never closes an editor that the developer opened.',{discard_unsaved:{...b,description:'Close even though unsaved changes are lost. Ask the developer first.'}});
+add('performance','script_profile','Find out which GDScript functions take the time of the RUNNING game: calls, own and total time per function, and the functions of the slowest frame. Uses the profiler of Godot, which slows the game down, so compare functions with each other and use live_performance_measure for the frame rate.',{
   seconds:{type:'number',minimum:0.2,maximum:60,description:'3 by default.'},
   sort:{...choice('self','total'),description:'self: time in the function itself (default). total: with all functions it calls.'},
   path:{...s,description:'Only scripts whose path starts with this, for example res://enemies/.'},limit:{type:'integer',minimum:1,maximum:200,description:'Number of functions, 20 by default.'},
@@ -84,15 +123,19 @@ const notes={
   validate_script_references:'Check literal group names, input actions and signal names in GDScript. For file paths use live_find_broken_references.',
   run_gut_tests:'Run the GUT or gdUnit4 tests of the project in a separate headless Godot. Returns total, passed, failed, all_passed and a log tail, for gdUnit4 also each failure. For long suites pass async=true, poll live_get_gut_status and stop it with live_cancel_job.',
   take_screenshot:'After live_open. Take a picture of the running game, save it as a PNG and return it. With count take a series over time and get one picture of all moments, to judge movement, animation, effects or a camera. change tells how much each picture differs from the one before (0 = nothing moved). Needs live_run_scene.',
+  get_errors:'After live_open. Get errors and warnings from the Godot Output panel and the Debugger > Errors tab, with file, line, severity, stack trace and source. error_count and warning_count are separate and always complete. If errors mention a missing method or property, check the API with live_classdb_query before fixing.',
   save_scene:'Save the active editor scene only after import settles and conflicts are checked. Pass scene_path to pin the target, or first select the scene with live_open_in_godot.',
-  batch:'Run a check plan of read-only steps and measurements, then save JSON and HTML. Temporary changes are rolled back. To edit scenes use live_batch_execute, to drive the game use live_batch_runtime.',
+  review_run:'Run a check plan of read-only steps and measurements, then save JSON and HTML. Temporary changes are rolled back. To edit scenes use live_batch_execute, to drive the game use live_batch_runtime.',
   batch_execute:'Run up to 100 EDITOR commands {tool,args} in one request, in order. Not a transaction, each command saves on its own. For many edits of one scene use live_editor_batch_edit. Commands of the running game are refused here, use live_batch_runtime. Cannot be nested.',
   batch_runtime:'Run up to 50 commands {tool,args} inside the RUNNING game in one request, for example press, let it move, look. Commands that answer later are refused: step_frames, wait, await_condition, await_signal_runtime, monitor_properties, replay_input_sequence. For the editor use live_batch_execute.',
-  editor_batch_edit:'Apply many edits to ONE saved or open scene with a single load and save. Stops and saves nothing on the first failure unless stop_on_error=false. Ops: add_node {node_name,node_type,parent_path,properties?,script?,groups?,children?}, set_properties {node_path,properties}, remove_node {node_path}, rename_node {node_path,new_name}, move_node {node_path,new_parent_path,sibling_index?}. For temporary edits in the running game use live_scene_batch_edit.',
-  scene_batch_edit:'Validate or apply temporary property edits on several nodes of the RUNNING game. Nothing is saved, live_transaction can undo them. Dry run by default. To edit the scene file use live_editor_batch_edit.',
+  editor_batch_edit:'Add, change, remove, rename and move several nodes of ONE saved or open scene with a single load and save. Stops and saves nothing on the first failure unless stop_on_error=false. Ops: add_node {node_name,node_type,parent_path,properties?,script?,groups?,children?}, set_properties {node_path,properties}, remove_node {node_path}, rename_node {node_path,new_name}, move_node {node_path,new_parent_path,sibling_index?}. For temporary edits in the running game use live_scene_batch_edit.',
+  scene_batch_edit:'Try temporary edits in the RUNNING game on visual nodes and their materials: lights, cameras, meshes, particles, environment. Dry run by default, dry_run=false applies. Nothing is saved, live_transaction can undo them. For other nodes use live_set_runtime_property, to edit the scene file live_editor_batch_edit.',
   scene_search:'Search nodes of the RUNNING game by name glob, type, material substring, size, distance and visibility. For a scene file use live_find_nodes.',
   find_nodes:'Find nodes in a scene file or open scene. Pass node_type for a class and its subclasses (exact_match for the class only), or group for members of a group. For the running game use live_scene_search.',
-  set_material:'Give a node a material in a scene. Pass material_type to create a StandardMaterial3D or load a file, optionally on one surface. Pass only albedo_color, metallic, roughness, emission_color or emission_energy to change those values in material_override and keep the rest.',
+  open_in_godot:'Open a scene or a script in the editor. A scene becomes the active one, which live_save_scene, live_undo_last and live_editor_eval work on. line jumps to a line of a script.',
+  read_file:'Read a script, a scene or another text file of the project, optionally only a range of lines.',
+  set_material:'Give a node a material in a scene. Pass material_type to create a StandardMaterial3D or load a file, optionally on one surface. Pass only albedo_color, metallic, roughness, emission_color or emission_energy to change those values in material_override and keep the rest. For a custom shader use live_assign_shader_material, for other visual properties of the open scene live_fx_edit.',
+  assign_shader_material:'Create a ShaderMaterial from a Shader file and assign it to a node in a scene. CanvasItems get material, MeshInstance3D gets a surface override when surface_index is given, otherwise material_override, as do other GeometryInstance3D nodes. For a StandardMaterial3D or a material file use live_set_material.',
   get_collision_info:'Read layers, mask and collision shapes of a physics node. Without arguments list the 2D and 3D layer names of the project.',
   setup_collision:'Add a new CollisionShape2D/3D child with a basic shape to a physics body or area. To change the shape of an existing CollisionShape use live_set_collision_shape.',
   set_collision_shape:'Create and assign a shape to an EXISTING CollisionShape2D/3D: CircleShape2D, RectangleShape2D, CapsuleShape2D, SphereShape3D, BoxShape3D and others. To add the CollisionShape node itself use live_setup_collision.',
@@ -104,7 +147,7 @@ const notes={
   lint_gdscript:'Style and analysis of one file or of code in memory, with optional fixes on disk. For errors only use live_gd_diagnostics.',
   rename_symbol_text:'Textual word-boundary replacement across files. Prefer live_gd_rename for scope-aware renames.',
   render_svg_asset:'Render supplied SVG markup to a project PNG with Godot.',
-  get_performance_monitors:'Editor performance snapshot. Includes FPS, memory_static bytes and memory_static_mb (MiB). For a game frame series use live_performance.',
+  get_performance_monitors:'Editor performance snapshot. Includes FPS, memory_static bytes and memory_static_mb (MiB). For a game frame series use live_performance_measure.',
   get_runtime_status:'Report playing, scene, uptime, detached process and runtime connection.',
   map_project:'Build an interactive project map with a session-local URL. Use include_map to return the full data.',
   get_class_reference:'Read offline docs and signatures for this editor version.'
@@ -129,7 +172,6 @@ const complete=new Set(['set_material','find_nodes_by_type','get_collision_info'
 const ajv=new Ajv({strict:false});
 export function createCatalog(original){
   const entries=new Map(), byKey=new Map();
-  const sources=new Map(allTools.map(t=>[t.name,t]));
   function translate(key,tool){
     const {description,inputSchema}=tool,own=new Set(Object.keys(inputSchema.properties??{}));
     const known=new Set([...sources.keys()].filter(k=>!own.has(k)));
@@ -142,7 +184,9 @@ export function createCatalog(original){
     if(key==='run_scene'){
       p.frozen={...b,description:'Start with game time stopped before the first frame. Advance with live_step_frames, release with freeze=false there.'};
       p.build_csharp={...b,description:'Build the C# project first. On errors the scene does not start and the compiler messages are returned.'};
+      p.game_args={...list(s),maxItems:64,description:'Command line arguments for the game, for example ["--level=2"]. It reads them with OS.get_cmdline_user_args(). Do not add the separator "--".'};
     }
+    if(key==='get_editor_activity')p.source={...choice('human','agent','startup'),description:'Only events of the developer ("human"), of your own calls ("agent"), or of the editor while it opened the project ("startup"). Omit for all.'};
     if(key==='take_screenshot'){
       p.save_to={...s,description:'Optional res:// path of the PNG. Default: a new file in res://.godot/live-frames.'};
       p.return_base64={...b,description:'Return the picture too, not only its path. Default true.'};
@@ -162,6 +206,7 @@ export function createCatalog(original){
     return tool;
   }
   function register(row){
+    row.base=base.has(row.key);
     const {name,inputSchema}=row.tool;
     if(entries.has(name)||byKey.has(row.key))throw Error('Duplicate tool '+name);
     const help=notes[name.slice(5)];
@@ -177,7 +222,7 @@ export function createCatalog(original){
   for(const tool of original){
     const key=tool.name.slice(5);
     if(aliases.has(key))continue;
-    register({key,tool:sources.has(key)?extend(key,tool):tool,base:true,group:sources.has(key)?toolsetOf(key):key.startsWith('shader_')?'shaders':'studio',provider:sources.has(key)?adapter(key):'studio'});
+    register({key,tool:sources.has(key)?extend(key,tool):tool,group:groupOf(key),provider:sources.has(key)?adapter(key):'studio'});
   }
   for(const t of allTools){
     const key=t.name;
@@ -211,41 +256,63 @@ export function createCatalog(original){
   byKey.set('get_editor_performance',byKey.get('get_performance_monitors'));
   byKey.set('is_playing',byKey.get('get_runtime_status'));
   for(const entry of extras)register(entry);
+  for(const key of base)if(!byKey.has(key)&&!key.startsWith('cli_'))throw Error('Unknown base command '+key);
   return {entries,byKey};
 }
 
 const controls=[
-  ['catalog_groups','List groups, enable or disable groups for this session. Use all to select every group or reset for the original surface.',{action:choice('list','enable','disable','reset'),groups:list(s)}],
-  ['catalog_find','Search all commands, including hidden ones, by words from the name, purpose or group. An exact name or up to three matches come with the input schema.',{query:s,group:s,limit:{type:'integer',minimum:1,maximum:400}}],
-  ['catalog_call','Run any command found by catalog_find, published or not. args follow its input schema. Prefix standalone. for CLI operations.',{name:s,args:o},['name']]
+  ['catalog_groups','List the groups of commands, or add groups to your list for this session with enable, for example performance, lighting or animation. disable removes them, all means every group, reset restores the first list.',{action:choice('list','enable','disable','reset'),groups:list(s)}],
+  ['catalog_find','Search all commands, also the many outside your list, by a few words or by group. Search here before you write a script of your own. There are commands for: speed (scripts, draw calls, memory, shadows), flicker and other picture defects, light, shaders, particles, placement and overlaps, animation, audio, physics, navigation, tilemaps, interface, recording and replay, tests, debugger, code search and rename, imports, export, file history. The first three results come with the input schema.',{query:s,group:s,limit:{type:'integer',minimum:1,maximum:400}}],
+  ['catalog_call','Run any command found by catalog_find, also one outside your list. args follow its input schema. The prefix live_ may be left out, cli_ may not.',{name:s,args:o},['name']]
 ].map(([name,description,fields,required])=>annotate(name,{name,description,inputSchema:schema(fields,required)}));
 const core=['open','status','run_scene','stop_scene','take_screenshot','send_input','get_errors','read_scene'];
-// Commands that match every word come first, matches in the name weigh more.
+// Words of a question that say nothing about a command.
+const filler=new Set('a an and are at by can do does for from game godot has have how i in is it my not of on or that the this to too what when where which while why with'.split(' '));
+const synonyms={delete:['remove'],remove:['delete'],erase:['remove'],write:['create','edit'],gdscript:['script'],shimmer:['flicker'],blink:['flicker'],slow:['performance'],lag:['performance'],stutter:['performance'],fps:['performance'],translation:['language','locale'],feet:['foot'],sound:['audio'],music:['audio'],picture:['screenshot'],image:['screenshot'],
+  bug:['repro'],gui:['ui'],menu:['ui'],button:['ui'],freeze:['frozen'],unit:['gut'],undo:['transaction']};
+const stem=w=>w.length<5?w:w.replace(/(?:ings?|ed|es|s|e)$/,'');
+const alike=new Map(Object.entries(synonyms).map(([word,others])=>[stem(word),others.map(stem)]));
+// Rare words count more than common ones, matches in the name more than in the text.
 function search(tools,query){
-  const words=query.split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
-  if(!words.length)return tools;
-  const scored=tools.map(t=>{
-    const name=t.name.toLowerCase(),text=(t.description+' '+t.group).toLowerCase();
-    const hits=words.map(w=>name.includes(w)?3:text.includes(w)?1:0);
-    return {t,found:hits.filter(Boolean).length,score:hits.reduce((a,b)=>a+b,0)};
-  });
-  const best=Math.max(...scored.map(r=>r.found));
-  return best?scored.filter(r=>r.found===best).sort((a,b)=>b.score-a.score).map(r=>r.t):[];
+  const asked=query.split(/[^\p{L}\p{N}]+/u).filter(w=>w&&!filler.has(w)).map(stem);
+  if(!asked.length)return query.trim()?[]:tools;
+  const rows=tools.map(t=>({t,name:t.name.replace(/^(live|cli)_/,''),text:(' '+t.description+' '+t.group).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' '),score:0}));
+  const match=(r,w)=>('_'+r.name).includes('_'+w)?4:r.name.includes(w)?2:r.text.includes(' '+w)?1:0;
+  for(const w of asked){
+    const hits=rows.map(r=>Math.max(match(r,w),...(alike.get(w)??[]).map(x=>match(r,x)*0.75)));
+    const rarity=Math.log(1+rows.length/hits.filter(Boolean).length);
+    rows.forEach((r,i)=>{if(hits[i])r.score+=hits[i]*rarity;});
+  }
+  const best=Math.max(...rows.map(r=>r.score));
+  return best?rows.filter(r=>r.score>=best*0.4).sort((a,b)=>b.score-a.score||b.t.visible-a.t.visible).map(r=>r.t):[];
 }
 export function publication(catalog,legacy,notify){
   const rows=[...catalog.entries.values()];
-  const groups=[...new Set(rows.map(r=>r.group))].sort();
+  const groups=[...new Set(rows.map(r=>r.group)),'cli'].sort();
   const enabled=new Set();
   const hidden=new Set();
   // Compact mode starts with one working loop. Everything else is found through
   // catalog_find and run through catalog_call, so a client that caches its first list loses nothing.
   let compact=false;
-  const visible=r=>(compact?core:['open','status','capabilities']).includes(r.key)||!hidden.has(r.group)&&(r.base&&!compact||enabled.has(r.group));
+  const visible=r=>(compact?core:['open','status']).includes(r.key)||!hidden.has(r.group)&&(r.base&&!compact||enabled.has(r.group));
   const handlers=new Map(legacy.map(t=>[t.name,t.handler]));
   for(const [name,handler] of handlers)if(typeof handler!=='function'||catalog.entries.has(name))throw Error('Missing or conflicting handler '+name);
-  const offline=legacy.map(({handler,...t})=>annotate(t.name,{...t,description:'Standalone Godot process (outside live editor). '+t.description}));
-  const list=()=>[...(compact?[]:offline),...controls,...rows.filter(visible).map(r=>r.tool)];
-  const describe=()=>({total:legacy.length+controls.length+rows.length,published:list().length,bridge:allTools.length,groups:groups.map(group=>({group,enabled:enabled.has(group),available:rows.filter(r=>r.group===group).length,published:rows.filter(r=>r.group===group&&visible(r)).length}))});
+  const offline=legacy.map(({handler,...t})=>annotate(t.name,{...t,description:'Does not use the open editor. '+t.description}));
+  const shown=t=>visible({key:t.name,group:'cli',base:base.has(t.name)});
+  const members=group=>group==='cli'?offline.map(t=>({key:t.name,group,base:base.has(t.name)})):rows.filter(r=>r.group===group);
+  // A text may name a command that this list does not contain. Say how to reach it.
+  function mark(value,listed){
+    if(Array.isArray(value))return value.map(v=>mark(v,listed));
+    if(!value||typeof value!=='object')return value;
+    return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,k==='description'&&typeof v==='string'?
+      v.replace(/\b(?:live|cli)_[a-z0-9_]+\b/g,x=>(catalog.entries.has(x)||handlers.has(x))&&!listed.has(x)?x+' (via catalog_call)':x):mark(v,listed)]));
+  }
+  function list(){
+    const tools=[...offline.filter(shown),...controls,...rows.filter(visible).map(r=>r.tool)];
+    const listed=new Set(tools.map(t=>t.name));
+    return listed.size===legacy.length+controls.length+rows.length?tools:mark(tools,listed);
+  }
+  const describe=()=>({total:legacy.length+controls.length+rows.length,published:list().length,bridge:allTools.length,groups:groups.map(group=>({group,enabled:enabled.has(group),available:members(group).length,published:members(group).filter(visible).length}))});
   const validators=new Map(controls.map(t=>[t.name,ajv.compile(t.inputSchema)]));
   // Codex caches its first inventory even after tools/list_changed.
   let startFull=false;
@@ -278,18 +345,14 @@ export function publication(catalog,legacy,notify){
       const resolved=catalog.entries.get('live_'+q.replace(/^live_/,''))??catalog.byKey.get(q.replace(/^live_/,''));
       const all=[...rows.map(r=>({...r.tool,group:r.group,provider:r.provider,visible:visible(r)})),
         ...controls.map(t=>({...t,group:'catalog',provider:'catalog',visible:true})),
-        ...offline.map(t=>({...t,group:'standalone',provider:'cli',visible:!compact}))].filter(t=>!args.group||args.group===t.group);
+        ...offline.map(t=>({...t,group:'cli',provider:'cli',visible:shown(t)}))].filter(t=>!args.group||args.group===t.group);
       const exact=all.filter(t=>t.name===q||t.name===resolved?.tool.name).sort((x,y)=>(y.name===q)-(x.name===q));
-      const matches=exact.length||resolved?exact:search(all,q);
-      return {total:matches.length,tools:matches.slice(0,args.limit??30).map(t=>matches.length<=3?t:{...t,inputSchema:undefined,description:t.description.slice(0,155)})};
+      const matches=exact.length||resolved?exact:search(all.filter(t=>t.group!=='catalog'||!q||args.group),q);
+      return {total:matches.length,tools:matches.slice(0,args.limit??30).map((t,i)=>i<3?t:{...t,inputSchema:undefined,description:t.description.slice(0,155)})};
     }
     if(handlers.has(name))return handlers.get(name)(args);
     if(name==='catalog_call'){
-      if(args.name.startsWith('standalone.')){
-        const handler=handlers.get(args.name.slice(11));
-        if(!handler)throw Error('Unknown standalone tool');
-        return handler(args.args??{});
-      }
+      if(handlers.has(args.name))return handlers.get(args.name)(args.args??{});
       return call(args.name,args.args??{});
     }
     return call(name,args);

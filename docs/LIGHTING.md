@@ -10,9 +10,9 @@ Shader commands are described in [Shaders](SHADER_LAB.md).
 | Materials | `set_material` |
 | Shader source and parameters | `create_shader`, `read_shader`, `edit_shader`, `assign_shader_material`, `set_shader_param`, `get_shader_params` |
 | Particles | `create_particles`, `set_particle_material`, `set_particle_color_gradient`, `apply_particle_preset`, `get_particle_info` |
-| Read and change several properties of the open scene with one undo step | `fx_editor` |
+| Read and change several properties of the open scene with one undo step | `fx_edit` |
 
-`live_fx_editor` changes properties of nodes and of their local resources:
+`live_fx_edit` changes properties of nodes and of their local resources:
 
 ```json
 {"scene_path":"res://hall.tscn","changes":[{"node_path":"World","resource":"environment","properties":{"tonemap_exposure":0.65}},{"node_path":"Sun","properties":{"light_energy":3.2,"shadow_enabled":true}}]}
@@ -27,11 +27,12 @@ To read, leave out `changes` and pass `node_path` and `resource`. External resou
 | `live_light_inventory` | Lights, shadows, environment, probes and emissive materials |
 | `live_fx_inspect` | Fields and types of a node or resource. Examples of paths: World → `environment`, a particle node → `process_material`, a mesh → `surface_0` |
 | `live_fx_apply` | Temporary changes in the same format as above, without `scene_path`. A shared resource changes for every object that uses it |
-| `live_light_meter` | Brightness histogram of the picture or of `roi`. On the heatmap blue is below 3%, red is a channel above 98%. It measures the picture after tone mapping |
-| `live_gpu_profile` | GPU and CPU time of the viewport and frame intervals: `{"frames":100,"warmup":40}` |
+| `live_light_meter` | Brightness histogram and contrast of the picture or of `roi`, see [below](#contrast). On the heatmap blue is below 3%, red is a channel above 98%. It measures the picture after tone mapping |
+| `live_gpu_profile` | GPU and CPU time of the viewport and frame intervals: `{"frames":100,"warmup":40}`. The times belong to `resolution`, the size that was rendered. `window` is the size of the window, `scale_3d` the scale of the 3D picture in it |
+| `live_camera_shots` | Pictures and light numbers from a list of camera poses, see [Editor and game](LIVE.md#the-same-views-before-and-after) |
 | `live_fx_compare` | Measures before and after a change, saves both pictures and the difference, restores the settings |
-| `live_light_ray` | First visible surface between two points. A geometric check that ignores alpha masks, skinning and light layers |
-| `live_flicker` | Brightness changes over time, see below |
+| `live_light_trace` | First visible surface between two points. A geometric check that ignores alpha masks, skinning and light layers |
+| `live_flicker_measure` | Brightness changes over time, see below |
 
 What do screen-space reflections cost?
 
@@ -40,6 +41,17 @@ What do screen-space reflections cost?
 ```
 
 Repeat a comparison with the same camera and without motion. The phase of particles, the TAA history and a running simulation are not restored.
+
+## Contrast
+
+`live_light_meter` and `live_camera_shots` describe the picture with a few numbers, brightness from 0 to 1:
+
+| Field | Meaning |
+|---|---|
+| `percentiles` | `p10` is the brightness that 10% of the picture stay below, also `p1`, `p50`, `p90` and `p99` |
+| `range` | `p99` − `p1`. Close to 0 the picture is flat, single bright or dark points do not count |
+| `deviation` | Standard deviation of the brightness |
+| `saturation` | 0 is gray, 1 is a pure color. Dark points count less |
 
 ## Flicker
 

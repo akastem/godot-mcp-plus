@@ -8,7 +8,7 @@
  */
 
 import { fileURLToPath } from 'url';
-import { VERSION } from './version.js';
+import { VERSION, engineVersion, otherVersion } from './version.js';
 import { publication } from './catalog.js';
 import { catalog, callLive } from './live.js';
 import { stopAll } from './headless.js';
@@ -90,6 +90,7 @@ class GodotServer {
     'mesh_item_names': 'meshItemNames',
     'new_path': 'newPath',
     'file_path': 'filePath',
+    'allow_upgrade': 'allowUpgrade',
     'directory': 'directory',
     'recursive': 'recursive',
     'scene': 'scene',
@@ -146,8 +147,9 @@ class GodotServer {
           tools: {listChanged:true},
         },
         instructions: 'Controls the Godot editor and the running game. Loop: live_open, live_run_scene, live_send_input, live_take_screenshot, live_get_errors, live_stop_scene. '+
-          'Not every command is listed: find others with catalog_find and run them with catalog_call. '+
-          'Editing commands change the scene in the editor, live_save_scene writes it. Commands about the RUNNING game need live_run_scene first.',
+          'Most commands are not listed: before you write a script for a measurement or a check, search with catalog_find and run what it finds with catalog_call. '+
+          'Editing commands change the scene in the editor, live_save_scene writes it. Commands about the RUNNING game need live_run_scene first. '+
+          'Commands with the prefix cli_ start a separate Godot process on the saved files and do not see the open editor.',
       }
     );
 
@@ -403,7 +405,7 @@ class GodotServer {
   }
 
   /**
-   * Stop the game started by run_project, if it still runs
+   * Stop the game started by cli_run_project, if it still runs
    */
   private killActiveProcess() {
     if (this.activeProcess?.running) {
@@ -634,9 +636,9 @@ class GodotServer {
     // Define available tools
     const registry = publication(catalog, [
         {
-          name: 'launch_editor',
+          name: 'cli_launch_editor',
           handler: this.handleLaunchEditor.bind(this),
-          description: 'Launch Godot editor for a specific project',
+          description: 'Launch the Godot editor for a project, without a connection to it. To work in the editor use live_open.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -644,14 +646,18 @@ class GodotServer {
                 type: 'string',
                 description: 'Path to the Godot project directory',
               },
+              allowUpgrade: {
+                type: 'boolean',
+                description: 'Permit an editor of another Godot version than the project was saved with. It rewrites project.godot and may convert scenes and resources, so ask the developer first.',
+              },
             },
             required: ['projectPath'],
           },
         },
         {
-          name: 'run_project',
+          name: 'cli_run_project',
           handler: this.handleRunProject.bind(this),
-          description: 'Run the Godot project and capture output',
+          description: 'Run a project and capture its output. For input, pictures and checks in the game use live_run_scene.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -668,9 +674,9 @@ class GodotServer {
           },
         },
         {
-          name: 'get_debug_output',
+          name: 'cli_get_debug_output',
           handler: this.handleGetDebugOutput.bind(this),
-          description: 'Get the output and errors of the project started by run_project, also after it ended',
+          description: 'Get the output and errors of the project started by cli_run_project, also after it ended. For a game started by live_run_scene use live_get_errors.',
           inputSchema: {
             type: 'object',
             properties: {},
@@ -678,9 +684,9 @@ class GodotServer {
           },
         },
         {
-          name: 'stop_project',
+          name: 'cli_stop_project',
           handler: this.handleStopProject.bind(this),
-          description: 'Stop the currently running Godot project',
+          description: 'Stop the project started by cli_run_project. For a game started by live_run_scene use live_stop_scene.',
           inputSchema: {
             type: 'object',
             properties: {},
@@ -688,7 +694,7 @@ class GodotServer {
           },
         },
         {
-          name: 'get_godot_version',
+          name: 'cli_get_godot_version',
           handler: this.handleGetGodotVersion.bind(this),
           description: 'Get the installed Godot version',
           inputSchema: {
@@ -698,7 +704,7 @@ class GodotServer {
           },
         },
         {
-          name: 'list_projects',
+          name: 'cli_list_projects',
           handler: this.handleListProjects.bind(this),
           description: 'List Godot projects in a directory',
           inputSchema: {
@@ -717,7 +723,7 @@ class GodotServer {
           },
         },
         {
-          name: 'get_project_info',
+          name: 'cli_get_project_info',
           handler: this.handleGetProjectInfo.bind(this),
           description: 'Retrieve metadata about a Godot project',
           inputSchema: {
@@ -732,9 +738,9 @@ class GodotServer {
           },
         },
         {
-          name: 'create_scene',
+          name: 'cli_create_scene',
           handler: this.handleCreateScene.bind(this),
-          description: 'Create a new Godot scene file. Refuses to replace an existing scene without overwrite',
+          description: 'Create a new scene file. Refuses to replace an existing scene without overwrite. With the editor open use live_create_scene.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -759,9 +765,9 @@ class GodotServer {
           },
         },
         {
-          name: 'add_node',
+          name: 'cli_add_node',
           handler: this.handleAddNode.bind(this),
-          description: 'Add a node to an existing scene',
+          description: 'Add a node to a saved scene file. With the editor open use live_add_node.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -794,9 +800,9 @@ class GodotServer {
           },
         },
         {
-          name: 'load_sprite',
+          name: 'cli_load_sprite',
           handler: this.handleLoadSprite.bind(this),
-          description: 'Load a sprite into a Sprite2D node',
+          description: 'Give a Sprite2D in a saved scene file a texture. With the editor open use live_set_sprite_texture.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -821,7 +827,7 @@ class GodotServer {
           },
         },
         {
-          name: 'export_mesh_library',
+          name: 'cli_export_mesh_library',
           handler: this.handleExportMeshLibrary.bind(this),
           description: 'Export a scene as a MeshLibrary resource',
           inputSchema: {
@@ -851,9 +857,9 @@ class GodotServer {
           },
         },
         {
-          name: 'save_scene',
+          name: 'cli_save_scene',
           handler: this.handleSaveScene.bind(this),
-          description: 'Save changes to a scene file. Refuses to replace another scene at newPath without overwrite',
+          description: 'Save a scene file again or, with newPath, as a copy. Refuses to replace another scene without overwrite. For the scene in the open editor use live_save_scene.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -878,9 +884,9 @@ class GodotServer {
           },
         },
         {
-          name: 'get_uid',
+          name: 'cli_get_uid',
           handler: this.handleGetUid.bind(this),
-          description: 'Get the UID for a specific file in a Godot project (for Godot 4.4+)',
+          description: 'Get the UID of a file in a project (Godot 4.4+). With the editor open use live_get_uid.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -897,7 +903,7 @@ class GodotServer {
           },
         },
         {
-          name: 'update_project_uids',
+          name: 'cli_update_project_uids',
           handler: this.handleUpdateProjectUids.bind(this),
           description: 'Update UID references in a Godot project by resaving resources (for Godot 4.4+)',
           inputSchema: {
@@ -929,7 +935,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the launch_editor tool
+   * Handle the cli_launch_editor tool
    * @param args Tool arguments
    */
   private async handleLaunchEditor(args: any) {
@@ -972,7 +978,18 @@ class GodotServer {
           `Not a valid Godot project: ${args.projectPath}`,
           [
             'Ensure the path points to a directory containing a project.godot file',
-            'Use list_projects to find valid Godot projects',
+            'Use cli_list_projects to find valid Godot projects',
+          ]
+        );
+      }
+
+      const other = otherVersion(readFileSync(projectFile, 'utf8'), engineVersion(this.godotPath));
+      if (other && args.allowUpgrade !== true) {
+        return this.createErrorResponse(
+          `This project was saved with Godot ${other.project}, but the server uses Godot ${other.engine}. The editor would rewrite project.godot and may convert scenes and resources. Nothing was changed.`,
+          [
+            `Set GODOT_PATH to Godot ${other.project}`,
+            'Pass allowUpgrade=true if the developer agrees',
           ]
         );
       }
@@ -981,6 +998,8 @@ class GodotServer {
       // Nobody reads the output of this editor. A pipe would fill up and block it.
       const editor = spawn(this.godotPath, ['-e', '--path', args.projectPath], {
         stdio: 'ignore',
+        // Without it Windows ends the editor together with this server.
+        detached: true,
       });
       await once(editor, 'spawn');
       editor.unref();
@@ -1007,7 +1026,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the run_project tool
+   * Handle the cli_run_project tool
    * @param args Tool arguments
    */
   private async handleRunProject(args: any) {
@@ -1036,7 +1055,7 @@ class GodotServer {
           `Not a valid Godot project: ${args.projectPath}`,
           [
             'Ensure the path points to a directory containing a project.godot file',
-            'Use list_projects to find valid Godot projects',
+            'Use cli_list_projects to find valid Godot projects',
           ]
         );
       }
@@ -1086,7 +1105,7 @@ class GodotServer {
         content: [
           {
             type: 'text',
-            text: `Godot project started in debug mode. Use get_debug_output to see output.`,
+            text: `Godot project started in debug mode. Use cli_get_debug_output to see output.`,
           },
         ],
       };
@@ -1104,13 +1123,13 @@ class GodotServer {
   }
 
   /**
-   * Handle the get_debug_output tool
+   * Handle the cli_get_debug_output tool
    */
   private async handleGetDebugOutput() {
     if (!this.activeProcess) {
       return this.createErrorResponse(
         'No Godot process was started.',
-        ['Use run_project to start a Godot project first']
+        ['Use cli_run_project to start a Godot project first']
       );
     }
 
@@ -1134,14 +1153,14 @@ class GodotServer {
   }
 
   /**
-   * Handle the stop_project tool
+   * Handle the cli_stop_project tool
    */
   private async handleStopProject() {
     if (!this.activeProcess) {
       return this.createErrorResponse(
         'No active Godot process to stop.',
         [
-          'Use run_project to start a Godot project first',
+          'Use cli_run_project to start a Godot project first',
           'The process may have already terminated',
         ]
       );
@@ -1169,7 +1188,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the get_godot_version tool
+   * Handle the cli_get_godot_version tool
    */
   private async handleGetGodotVersion() {
     try {
@@ -1210,7 +1229,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the list_projects tool
+   * Handle the cli_list_projects tool
    */
   private async handleListProjects(args: any) {
     // Normalize parameters to camelCase
@@ -1324,7 +1343,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the get_project_info tool
+   * Handle the cli_get_project_info tool
    */
   private async handleGetProjectInfo(args: any) {
     // Normalize parameters to camelCase
@@ -1366,7 +1385,7 @@ class GodotServer {
           `Not a valid Godot project: ${args.projectPath}`,
           [
             'Ensure the path points to a directory containing a project.godot file',
-            'Use list_projects to find valid Godot projects',
+            'Use cli_list_projects to find valid Godot projects',
           ]
         );
       }
@@ -1424,7 +1443,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the create_scene tool
+   * Handle the cli_create_scene tool
    */
   private async handleCreateScene(args: any) {
     // Normalize parameters to camelCase
@@ -1460,7 +1479,7 @@ class GodotServer {
           `Not a valid Godot project: ${args.projectPath}`,
           [
             'Ensure the path points to a directory containing a project.godot file',
-            'Use list_projects to find valid Godot projects',
+            'Use cli_list_projects to find valid Godot projects',
           ]
         );
       }
@@ -1507,7 +1526,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the add_node tool
+   * Handle the cli_add_node tool
    */
   private async handleAddNode(args: any) {
     // Normalize parameters to camelCase
@@ -1542,7 +1561,7 @@ class GodotServer {
           `Not a valid Godot project: ${args.projectPath}`,
           [
             'Ensure the path points to a directory containing a project.godot file',
-            'Use list_projects to find valid Godot projects',
+            'Use cli_list_projects to find valid Godot projects',
           ]
         );
       }
@@ -1554,7 +1573,7 @@ class GodotServer {
           `Scene file does not exist: ${args.scenePath}`,
           [
             'Ensure the scene path is correct',
-            'Use create_scene to create a new scene first',
+            'Use cli_create_scene to create a new scene first',
           ]
         );
       }
@@ -1610,7 +1629,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the load_sprite tool
+   * Handle the cli_load_sprite tool
    */
   private async handleLoadSprite(args: any) {
     // Normalize parameters to camelCase
@@ -1643,7 +1662,7 @@ class GodotServer {
           `Not a valid Godot project: ${args.projectPath}`,
           [
             'Ensure the path points to a directory containing a project.godot file',
-            'Use list_projects to find valid Godot projects',
+            'Use cli_list_projects to find valid Godot projects',
           ]
         );
       }
@@ -1655,7 +1674,7 @@ class GodotServer {
           `Scene file does not exist: ${args.scenePath}`,
           [
             'Ensure the scene path is correct',
-            'Use create_scene to create a new scene first',
+            'Use cli_create_scene to create a new scene first',
           ]
         );
       }
@@ -1714,7 +1733,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the export_mesh_library tool
+   * Handle the cli_export_mesh_library tool
    */
   private async handleExportMeshLibrary(args: any) {
     // Normalize parameters to camelCase
@@ -1746,7 +1765,7 @@ class GodotServer {
           `Not a valid Godot project: ${args.projectPath}`,
           [
             'Ensure the path points to a directory containing a project.godot file',
-            'Use list_projects to find valid Godot projects',
+            'Use cli_list_projects to find valid Godot projects',
           ]
         );
       }
@@ -1758,7 +1777,7 @@ class GodotServer {
           `Scene file does not exist: ${args.scenePath}`,
           [
             'Ensure the scene path is correct',
-            'Use create_scene to create a new scene first',
+            'Use cli_create_scene to create a new scene first',
           ]
         );
       }
@@ -1809,7 +1828,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the save_scene tool
+   * Handle the cli_save_scene tool
    */
   private async handleSaveScene(args: any) {
     // Normalize parameters to camelCase
@@ -1845,7 +1864,7 @@ class GodotServer {
           `Not a valid Godot project: ${args.projectPath}`,
           [
             'Ensure the path points to a directory containing a project.godot file',
-            'Use list_projects to find valid Godot projects',
+            'Use cli_list_projects to find valid Godot projects',
           ]
         );
       }
@@ -1857,7 +1876,7 @@ class GodotServer {
           `Scene file does not exist: ${args.scenePath}`,
           [
             'Ensure the scene path is correct',
-            'Use create_scene to create a new scene first',
+            'Use cli_create_scene to create a new scene first',
           ]
         );
       }
@@ -1909,7 +1928,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the get_uid tool
+   * Handle the cli_get_uid tool
    */
   private async handleGetUid(args: any) {
     // Normalize parameters to camelCase
@@ -1951,7 +1970,7 @@ class GodotServer {
           `Not a valid Godot project: ${args.projectPath}`,
           [
             'Ensure the path points to a directory containing a project.godot file',
-            'Use list_projects to find valid Godot projects',
+            'Use cli_list_projects to find valid Godot projects',
           ]
         );
       }
@@ -2018,7 +2037,7 @@ class GodotServer {
   }
 
   /**
-   * Handle the update_project_uids tool
+   * Handle the cli_update_project_uids tool
    */
   private async handleUpdateProjectUids(args: any) {
     // Normalize parameters to camelCase
@@ -2060,7 +2079,7 @@ class GodotServer {
           `Not a valid Godot project: ${args.projectPath}`,
           [
             'Ensure the path points to a directory containing a project.godot file',
-            'Use list_projects to find valid Godot projects',
+            'Use cli_list_projects to find valid Godot projects',
           ]
         );
       }

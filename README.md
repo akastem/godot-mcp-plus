@@ -7,9 +7,9 @@
 
 An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant work in Godot 4 the way a developer does: edit scenes in the open editor, run the game, press keys, look at the picture, stop on breakpoints, measure and check the result.
 
-![Before, after and the difference, saved by live_scenario](docs/images/scenario.png)
+![Before, after and the difference, saved by live_scenario_run](docs/images/scenario.png)
 
-*One `live_scenario` call on the test scene: press the right arrow, take both pictures, mark the pixels that changed and check that `moves` became 1.*
+*One `live_scenario_run` call on the test scene: press the right arrow, take both pictures, mark the pixels that changed and check that `moves` became 1.*
 
 ## What it can do
 
@@ -22,7 +22,7 @@ An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant work 
 - **Tests.** GUT and gdUnit4, scenarios with checks, bug recordings that replay, smoke tests with random input, image regression.
 - **Project health.** Broken references with repair, unused files, signal cycles, file checkpoints with selective rollback.
 
-327 commands in total. Clients see 108 by default, or 11 in the [compact mode](#how-many-commands-the-client-sees), and find the rest by search.
+329 commands in total. Clients see the 53 that an ordinary game needs, or 11 in the [compact mode](#how-many-commands-the-client-sees), and find the rest by search.
 
 ## Why another Godot MCP server?
 
@@ -208,7 +208,7 @@ Ask in your own words. In brackets are the commands the assistant is likely to u
 > (`live_debug_set_breakpoints`, `live_debug_launch`, `live_debug_stack_trace`)
 
 > The floor flickers when the camera moves. Find out which light causes it.
-> (`live_flicker`, `live_shadow_analyze`, `live_artifact_bisect`)
+> (`live_flicker_measure`, `live_shadow_analyze`, `live_artifact_bisect`)
 
 > Try four values of `roughness` in this shader and show them side by side.
 > (`live_shader_parameter_sweep`)
@@ -221,7 +221,7 @@ Ask in your own words. In brackets are the commands the assistant is likely to u
 
 ### Play and check in one call
 
-`live_scenario` made the picture at the top:
+`live_scenario_run` made the picture at the top:
 
 ```json
 {
@@ -261,7 +261,7 @@ The game stops again on the frame where the player lands, at most 600 frames lat
 
 ### Several measurements in one report
 
-`live_batch` runs the steps in order, undoes temporary scene changes and writes an HTML report:
+`live_review_run` runs the steps in order, undoes temporary scene changes and writes an HTML report:
 
 ```json
 {
@@ -279,11 +279,11 @@ Set `GODOT_PLUS_CATALOG` in the `env` block of the client:
 
 | Value | Commands | Context, about |
 |---|---|---|
-| `compact` | 11 | 2,800 tokens |
-| `base`, default | 108 | 20,000 tokens |
-| `all`, default in Codex | 327 | 65,000 tokens |
+| `compact` | 11 | 3,100 tokens |
+| `base`, default | 53 | 13,000 tokens |
+| `all`, default in Codex | 329 | 68,000 tokens |
 
-In every mode `catalog_find` searches all commands and `catalog_call` runs what it finds.
+In every mode `catalog_find` searches all commands and `catalog_call` runs what it finds. `catalog_groups` adds a whole area to the list, for example `performance` or `lighting`.
 
 ## Security
 

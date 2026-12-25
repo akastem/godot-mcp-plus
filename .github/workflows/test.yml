@@ -1,4 +1,4 @@
-# Fast checks on three systems, and the standalone commands with a real Godot on Linux.
+# Fast checks on three systems. With a real Godot on Linux: the standalone commands, GUT and gdUnit4.
 # Suites that need the editor run locally, see CONTRIBUTING.md.
 name: test
 on:
@@ -47,3 +47,4 @@ jobs:
           unzip -q godot.zip
           echo "GODOT_PATH=$PWD/$GODOT" >> "$GITHUB_ENV"
       - run: node tests/offline.mjs
+      - run: npm run test:frameworks

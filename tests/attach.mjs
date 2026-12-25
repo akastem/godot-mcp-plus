@@ -89,6 +89,9 @@ try{
   await sleep(3000);
   const opened=await mcp.call('open',{projectPath:root,scene:'res://lab.tscn'});
   assert.equal(opened.attached,true);
+  // The editor of the user stays open, whatever the arguments say.
+  const kept=await mcp.raw('close_editor',{discard_unsaved:true});
+  assert(kept.error&&/developer opened/.test(kept.text)&&alive(),kept.text);
   assert.equal(opened.pid,pid);
   assert(!fs.existsSync(session));
   await until(async()=>!(await mcp.raw('read_scene',{scene_path:'res://lab.tscn'})).error,'scene tab');

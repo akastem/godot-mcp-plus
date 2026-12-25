@@ -50,6 +50,29 @@ func _poll() -> void:
 	joined = true
 	session_found.emit()
 
+## Opening a project imports files, changes settings, opens scenes and selects
+## nodes. Until the editor is quiet for two seconds nobody has done that by hand.
+## In an editor that was already open only the connection itself needs a moment.
+func watch_startup(activity: RefCounted) -> void:
+	activity.starting = true
+	var files := EditorInterface.get_resource_filesystem()
+	var quiet := 0
+	var last: int = activity._seq
+	# Somebody who works from the first second on is seen after 15 seconds at most.
+	var left := 8 if joined else 60
+	while left > 0:
+		await get_tree().create_timer(0.25, true, false, true).timeout
+		if joined:
+			left -= 1
+			continue
+		var busy: bool = files.is_scanning() or files.has_method("is_importing") and files.is_importing()
+		quiet = 0 if busy or activity._seq != last else quiet + 1
+		last = activity._seq
+		left -= 0 if busy else 1
+		if quiet >= 8:
+			break
+	activity.starting = false
+
 ## The server is gone: forget its keys and wait for the next session file.
 func leave() -> void:
 	joined = false

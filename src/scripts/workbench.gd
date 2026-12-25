@@ -71,10 +71,31 @@ func _track_breakpoints(finish: bool) -> Dictionary:
 					breakpoint_rows[file.get_instance_id()] = true
 	return {"ok":true,"tracked":breakpoint_rows.size()}
 
+## Quits an editor that the server has started, also in an earlier session.
+func _close_editor(args: Dictionary, execute: Callable) -> Dictionary:
+	if OS.get_environment("GODOT_LIVE_MANAGED") != "1":
+		return {"ok":false,"error":"The developer opened this editor, so it is not closed from here. Ask them to close it."}
+	var state: Dictionary = (await commands.get_unsaved_state.call({})).result
+	var unsaved := {}
+	for key in ["unsaved_scenes","unsaved_scripts","buffers_differ_from_disk","untitled_open_scenes"]:
+		if state.get(key):
+			unsaved[key] = state[key]
+	# Null means that this Godot cannot tell.
+	if state.unsaved_scenes == null:
+		unsaved.unsaved_scenes = "unknown"
+	if not unsaved.is_empty() and not args.get("discard_unsaved",false):
+		return {"ok":false,"error":"Unsaved changes would be lost. Save them with live_save_scene, or pass discard_unsaved=true if the developer agrees.","unsaved":unsaved}
+	await execute.call("stop_scene",{})
+	# The answer has to leave first.
+	get_tree().create_timer(0.5,true,false,true).timeout.connect(get_tree().quit)
+	return {"ok":true,"discarded":unsaved}
+
 func dispatch(method: String, args: Dictionary, execute: Callable) -> Dictionary:
 	var job := Job.new()
 	if method == "workbench._editor_ports":
 		return preload("res://addons/godot_mcp/attach.gd").ports()
+	if method == "workbench.close_editor":
+		return await _close_editor(args, execute)
 	if method == "workbench._breakpoint_rows":
 		return _track_breakpoints(args.get("finish",false))
 	var extra := method.begins_with("workbench.")
@@ -176,9 +197,18 @@ func dispatch(method: String, args: Dictionary, execute: Callable) -> Dictionary
 		return data
 	# The game inherits the variable, so it is frozen before its first frame.
 	if key == "run_scene":
+		var game_args := PackedStringArray(args.get("game_args",[]))
+		if not game_args.is_empty() and args.get("attach_debugger",true) and Engine.get_version_info().hex < 0x040600:
+			return {"ok":false,"error":"game_args needs Godot 4.6 or newer, or attach_debugger=false"}
+		# Godot adds the arguments of the project behind these, where it no longer reads its own options.
+		var own := str(ProjectSettings.get_setting("editor/run/main_run_args","")).strip_edges()
+		if not game_args.is_empty() and args.get("attach_debugger",true) and not own.is_empty() and not own.get_slice(" ",0) in ["--","++"]:
+			return {"ok":false,"error":"The project setting editor/run/main_run_args has engine options that would be ignored together with game_args: " + own + ". Pass attach_debugger=false to start without them."}
+		plugin.game_args = game_args
 		OS.set_environment("GODOT_MCP_FROZEN","1" if args.get("frozen",false) else "")
 	var result: Dictionary = await execute.call(key,args)
 	if key == "run_scene":
+		plugin.game_args = PackedStringArray()
 		OS.set_environment("GODOT_MCP_FROZEN","")
 	if write:
 		history.after(ticket,{"result":result} if result.get("ok",false) else result)

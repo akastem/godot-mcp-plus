@@ -63,6 +63,7 @@ export function installWorkbench(dir,patch) {
   patch(join(dir,'tools/project_tools.gd'),'var mode_flag := "--export-debug" if debug else "--export-release"',
     'var mode_flag := "--export-pack" if artifact_abs.get_extension().to_lower() == "pck" else ("--export-debug" if debug else "--export-release")');
   const projectTools=join(dir,'tools/project_tools.gd');
+  patch(projectTools,'["--path", project_dir, target])','PackedStringArray(["--path", project_dir, target]) + _editor_plugin.user_args())');
   // A started process can be stopped and its log read while it runs.
   patch(projectTools,'var argv := ["--path", temp_dir, "--headless", mode_flag,','var log_file := temp_dir.path_join(".godot/export.log")\n\tvar argv := ["--path", temp_dir, "--headless", "--log-file", log_file, mode_flag,');
   patch(projectTools,'var exit_code := OS.execute(OS.get_executable_path(), argv, out_lines, true, false)\n\t_rm_dir_recursive(temp_dir)',[
@@ -96,6 +97,28 @@ export function installWorkbench(dir,patch) {
     'if DirAccess.copy_absolute(src_root.path_join(child_rel), d) != OK:',
     '\tda.list_dir_end()',
     '\treturn "Cannot copy " + child_rel'].join('\n\t\t\t\t\t'));
+  // Warnings are no errors. They are dropped first when the list is too long.
+  patch(projectTools,'var start := maxi(0, all_errors.size() - max_errors)\n\tvar errors := all_errors.slice(start)',[
+    'var is_warning := func(e: Dictionary) -> bool: return e[&"severity"] == "warning"',
+    'var warnings := all_errors.filter(is_warning).size()',
+    'var surplus := maxi(0, all_errors.size() - max_errors)',
+    'var errors: Array = []',
+    'for entry: Dictionary in all_errors:',
+    '\tif surplus > 0 and is_warning.call(entry):',
+    '\t\tsurplus -= 1',
+    '\telse:',
+    '\t\terrors.append(entry)',
+    'errors = errors.slice(surplus)'].join('\n\t'));
+  patch(projectTools,'&"error_count": errors.size(),\n\t\t&"summary": "%d error(s) found" % errors.size()}',[
+    '&"error_count": all_errors.size() - warnings,',
+    '\t\t&"summary": "%d error(s) found" % (all_errors.size() - warnings)}',
+    '\tif include_warnings:',
+    '\t\tout[&"warning_count"] = warnings',
+    '\t\tout[&"summary"] = "%d error(s), %d warning(s) found" % [all_errors.size() - warnings, warnings]',
+    '\tif errors.size() < all_errors.size():',
+    '\t\tout[&"omitted"] = all_errors.size() - errors.size()'].join('\n'));
+  // A snippet that does not use both parameters is not a problem of the game.
+  patch(runtime,'"extends RefCounted\\nfunc _mcp_eval(tree, node):\\n"','"extends RefCounted\\n@warning_ignore(\\"unused_parameter\\") func _mcp_eval(tree, node):\\n"');
   const reparent='func _reparent_node(node: Node, parent: Node, owners: Dictionary, index: int) -> void:';
   patch(join(dir,'tools/scene_tools.gd'),reparent,reparent+'\n\tfor owned: Node in owners:\n\t\towned.owner = null');
   // NavigationServer requires a node inside SceneTree even for offline bakes.
@@ -120,13 +143,23 @@ export function installWorkbench(dir,patch) {
   }
   patch(plugin,'func _enter_tree() -> void:',[
     'var extra_run_args := PackedStringArray()',
+    'var game_args := PackedStringArray()',
     'var _workbench: Node',
     'func _run_scene(_scene: String, args: PackedStringArray) -> PackedStringArray:',
     '\targs.append_array(extra_run_args)',
+    '\targs.append_array(user_args())',
     '\treturn args',
+    '# The game reads these with OS.get_cmdline_user_args(), which starts at the first separator.',
+    'func user_args() -> PackedStringArray:',
+    '\treturn game_args if game_args.is_empty() else PackedStringArray(["--"]) + game_args',
     'func _enter_tree() -> void:'].join('\n'));
   patch(plugin,'\t_tool_executor = ', '\t_workbench = preload("res://addons/godot_mcp/pro/workbench.gd").new()\n\tadd_child(_workbench)\n\t_workbench.setup(self)\n\t_tool_executor = ');
   patch(plugin,'await _tool_executor.execute_tool(tool_name, args)','await _workbench.dispatch(tool_name, args, _tool_executor.execute_tool)');
+  // Events of the start are neither actions of the developer nor of the client.
+  const activity=join(dir,'utils/activity_log.gd');
+  patch(activity,'var _ring: Array = []','var starting := false\nvar _ring: Array = []');
+  patch(activity,'_agent_deadline_ms else "human"','_agent_deadline_ms else ("startup" if starting else "human")');
+  patch(plugin,'func _connect_awareness_signals() -> void:','func _connect_awareness_signals() -> void:\n\t_attach.watch_startup(_activity)');
   const center='var center := control.get_global_rect().get_center()';
   patch(runtime,center,[center,
     'if control is BaseButton and control.disabled:',
@@ -150,7 +183,7 @@ export function installWorkbench(dir,patch) {
     '\t\t\tget_tree().paused = true',
     'func _ready() -> void:'].join('\n'));
   patch(runtime,'if not OS.has_feature("editor") or ', 'if OS.has_environment("GODOT_MCP_HEADLESS_CHILD") or OS.has_environment("GODOT_MCP_REPRO") or not OS.has_feature("editor") or ');
-  for(const name of ['job.gd','step.gd','strip.gd','ui_check.gd'])fs.copyFileSync(join(here,'scripts',name),join(dir,'runtime',name));
+  for(const name of ['job.gd','step.gd','strip.gd','ui_check.gd','picture.gd','shots.gd'])fs.copyFileSync(join(here,'scripts',name),join(dir,'runtime',name));
   patch(runtime,'if tool_name == "studio":',[
     'if tool_name == "take_screenshot" and args.has("count"):',
     '\t\t\t\tvar strip = preload("res://addons/godot_mcp/runtime/strip.gd").new()',
@@ -163,6 +196,13 @@ export function installWorkbench(dir,patch) {
     '\t\t\t\tvar screens = preload("res://addons/godot_mcp/runtime/ui_check.gd").new()',
     '\t\t\t\tvar checked: Dictionary = await screens.run(self,args)',
     '\t\t\t\t_send_async_result(rid, not checked.has("error"), checked)',
+    '\t\t\t\treturn',
+    '\t\t\tif tool_name == "studio":'].join('\n'));
+  patch(runtime,'if tool_name == "studio":',[
+    'if tool_name == "camera_shots":',
+    '\t\t\t\tvar shots = preload("res://addons/godot_mcp/runtime/shots.gd").new()',
+    '\t\t\t\tvar taken: Dictionary = await shots.run(self,args)',
+    '\t\t\t\t_send_async_result(rid, not taken.has("error"), taken)',
     '\t\t\t\treturn',
     '\t\t\tif tool_name == "studio":'].join('\n'));
   // The server tells the addon that the client no longer waits.

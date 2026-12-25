@@ -16,9 +16,15 @@ This copies `addons/godot_mcp`, enables it in `project.godot` and adds the `MCPR
 
 **The editor is open without the addon.** Call `live_open` with `attach:true, install:true`, return to the editor window and enable Godot MCP in Project Settings > Plugins.
 
-When the client closes, the editor stays open and the next session joins it again. One server controls one editor. To switch projects, close the window first.
+When the client closes, the editor stays open and the next session joins it again. One server controls one editor. To switch projects, close the editor first: `live_close_editor` ends one that `live_open` has started, also in an earlier session, and the game in it. It refuses if there are unsaved changes, unless you pass `discard_unsaved:true`. An editor that you opened yourself is never closed.
 
 `live_status` shows `connected` for the editor and `runtimeConnected` for the game. A long import delays the connection, see `.godot/live-editor.log`.
+
+## Projects of another Godot version
+
+Godot writes its version into `project.godot` as soon as its editor opens a project, and it may convert scenes and resources. If the project was saved with another minor version than the one in `GODOT_PATH`, `live_open` changes nothing and names both versions. Either set `GODOT_PATH` to the right Godot, or pass `allow_upgrade:true` to convert the project. The answer then has the old version in `upgraded_from` and a copy of `project.godot` in `backup`. Scenes and resources are not copied, so commit the project first.
+
+`live_status` with `projectPath` and `doctor` report the difference as `project_version`.
 
 ## Updating and removing
 
@@ -49,18 +55,18 @@ Do this before you export a release. If you only delete the folder or exclude it
 | `live_add_node`, `live_set_node_properties` | Change nodes. A scene that is not open may be written to disk at once. Look at `live_editor_scene` and `failed` in the answer. `dry_run` is available |
 | `live_undo_last`, `live_save_scene` | Undo through the editor history, save on request |
 | `live_serialize_runtime_tree`, `live_query_runtime_node`, `live_set_runtime_property` | Read and change the running game. Changes are temporary |
-| `live_camera` | Camera3D of the game: `position` and `look_at` in world space, `fov` in degrees. Without arguments returns the pose. A camera script may overwrite it on the next frame |
+| `live_set_game_camera` | Camera3D of the game: `position` and `look_at` in world space, `fov` in degrees. Without arguments returns the pose. A camera script may overwrite it on the next frame |
 | `live_send_input`, `live_replay_input_sequence`, `live_step_frames` | Single input, input by frames, waiting for frames |
 | `live_take_screenshot`, `live_compare_screenshots` | PNG files, by default in `.godot/live-frames`. `diff_output` saves a map of the differences |
 | `live_take_screenshot` with `count` | A series of 2 to 24 moments in one picture, see [below](#a-series-of-pictures) |
-| `live_scenario` | Pictures before and after an input sequence, pixel comparison and exact checks. A failed check returns an error and `passed=false` |
-| `live_performance` | Frame intervals, average FPS, p95, draw calls and primitives. `source_triangles` counts the source meshes, not the triangles after LOD and culling |
+| `live_scenario_run` | Pictures before and after an input sequence, pixel comparison and exact checks. A failed check returns an error and `passed=false` |
+| `live_performance_measure` | Frame intervals, average FPS, p95, draw calls and primitives. `source_triangles` counts the source meshes, not the triangles after LOD and culling |
 | `live_script_profile` | GDScript functions by time, see [below](#slow-scripts) |
 | `live_ui_check` | Problems of the interface on other screens and in other languages, see [below](#the-interface-on-other-screens) |
-| `live_intersections` | Collision shapes that overlap, and triangle intersections of visible meshes. Full containment and skinned meshes need a separate check. Look at `truncated` and `skipped` |
-| `live_get_errors` | Errors of the editor and the debugger |
+| `live_intersection_scan` | Collision shapes that overlap, and triangle intersections of visible meshes. Full containment and skinned meshes need a separate check. Look at `truncated` and `skipped` |
+| `live_get_errors` | Errors and warnings of the editor and the debugger. `error_count` and `warning_count` count them separately. `max_errors` limits the list, not the counts: warnings are left out first, `omitted` tells how many entries are missing |
 
-An example for `live_scenario` is in the [README](../README.md#play-and-check-in-one-call). It works on the test project in `tests/fixture`: the right arrow moves the orange cube, R puts it back.
+An example for `live_scenario_run` is in the [README](../README.md#play-and-check-in-one-call). It works on the test project in `tests/fixture`: the right arrow moves the orange cube, R puts it back.
 
 ## A series of pictures
 
@@ -76,6 +82,21 @@ An example for `live_scenario` is in the [README](../README.md#play-and-check-in
 - The joined picture has at most 1600 pixels per side. Few pictures or a small `roi` show more detail.
 - `change` is the average difference to the picture before, from 0 to 255. 0 means that nothing visible moved.
 - The game is paused while a picture is read, so the distance in physics frames is exact. It then runs on, or stays frozen if it was. What moves in `_process` follows real time and may vary a little between runs. Shaders with `TIME` and nodes with `PROCESS_MODE_ALWAYS` do not stop.
+
+## The same views before and after
+
+`live_camera_shots` takes pictures from a list of camera poses. Use it to compare light, weather or materials with the same views before and after a change:
+
+```json
+{"folder":"res://.godot/live-frames/before","setup":"tree.current_scene.set_weather(0.3)","views":[{"name":"door","position":[1.3,1.6,3.5],"look_at":[0,1.4,-0.5]},{"name":"window","position":[-0.4,1.5,-2.7],"look_at":[-0.4,1.2,0],"fov":60}]}
+```
+
+- The answer has one picture of all views, and for each view its own full-size PNG, brightness, percentiles, `range`, `deviation`, `saturation`, draw calls and primitives. The numbers are explained in [Lighting](LIGHTING.md#in-the-running-game). `live_compare_screenshots` compares two of the PNG files.
+- `setup` runs once before the first view, `code` runs before its own view. Both are GDScript as in `live_game_eval`. What they change stays.
+- Game time stands still, so scripts, physics and particles show the same moment in every view. Shaders with `TIME` and nodes with `PROCESS_MODE_ALWAYS` do not stop. `camera_overridden` marks a view in which something else moved the camera.
+- Things that follow the camera in a script stay where they are. Move them in `code`.
+- `settle_frames` is the number of rendered frames before each picture. Raise it for global illumination or auto exposure.
+- The camera returns to its pose afterwards.
 
 ## The interface on other screens
 
@@ -108,7 +129,7 @@ Open the menu, then call `live_ui_check`. Without arguments it takes common scre
 - `worst_frame` has the functions of the slowest frame. It explains a stutter that disappears in the average.
 - `sequence` plays input during the measurement and ends with it, see `input_cut`. `path` limits the list to a folder, `native:true` adds the engine methods that scripts call.
 
-It uses the profiler of Godot, which makes scripts slower. Small functions that are called often look more expensive than they are. Compare functions with each other and take the frame rate from `live_performance`. C# and the time that the engine spends on physics or drawing are not in the list.
+It uses the profiler of Godot, which makes scripts slower. Small functions that are called often look more expensive than they are. Compare functions with each other and take the frame rate from `live_performance_measure`. C# and the time that the engine spends on physics or drawing are not in the list.
 
 ## Progress and cancellation
 

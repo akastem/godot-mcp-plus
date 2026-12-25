@@ -1,0 +1,13 @@
+config_version=5
+
+[application]
+config/name="Hud Test"
+run/main_scene="res://scenes/combat_hud.tscn"
+config/features=PackedStringArray("GL Compatibility")
+
+[display]
+window/size/viewport_width=800
+window/size/viewport_height=450
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

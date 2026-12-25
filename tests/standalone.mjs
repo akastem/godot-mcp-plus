@@ -29,28 +29,28 @@ async function call(name,args={}){
 }
 try{
  const path={projectPath},scene={projectPath,scenePath:'sprite.tscn'};
- await call('get_godot_version');
- await call('list_projects',{directory:projectPath});
- await call('get_project_info',path);
- await call('launch_editor',path);
+ await call('cli_get_godot_version');
+ await call('cli_list_projects',{directory:projectPath});
+ await call('cli_get_project_info',path);
+ await call('cli_launch_editor',path);
  for(let i=0;i<80&&!fs.existsSync(file('.godot/launched'));i++)await sleep(500);
  assert(fs.existsSync(file('.godot/launched')));
  await sleep(1800);
- await call('create_scene',scene);
- await call('add_node',{...scene,nodeName:'Dot',nodeType:'Sprite2D'});
- await call('load_sprite',{...scene,nodePath:'Dot',texturePath:'pixel.svg'});
- await call('save_scene',{...scene,newPath:'copy.tscn'});
+ await call('cli_create_scene',scene);
+ await call('cli_add_node',{...scene,nodeName:'Dot',nodeType:'Sprite2D'});
+ await call('cli_load_sprite',{...scene,nodePath:'Dot',texturePath:'pixel.svg'});
+ await call('cli_save_scene',{...scene,newPath:'copy.tscn'});
  assert(fs.readFileSync(file('copy.tscn'),'utf8').includes('pixel.svg'));
- await call('export_mesh_library',{...path,scenePath:'lab.tscn',outputPath:'mesh.tres'});
+ await call('cli_export_mesh_library',{...path,scenePath:'lab.tscn',outputPath:'mesh.tres'});
  assert(fs.readFileSync(file('mesh.tres'),'utf8').includes('MeshLibrary'));
- assert((await call('get_uid',{...path,filePath:'lab.gd'})).includes('uid://'));
+ assert((await call('cli_get_uid',{...path,filePath:'lab.gd'})).includes('uid://'));
  save('added.gd','extends Node\n');
- const summary=await call('update_project_uids',path);
+ const summary=await call('cli_update_project_uids',path);
  assert(summary.includes('Scenes successfully saved: 3'));
  assert(fs.readFileSync(file('added.gd.uid'),'utf8').startsWith('uid://'));
- await call('run_project',path);
+ await call('cli_run_project',path);
  await sleep(1800);
- try{await call('get_debug_output')}finally{await call('stop_project')}
+ try{await call('cli_get_debug_output')}finally{await call('cli_stop_project')}
  assert.equal(history.length,14);
  console.log('CLI PASS');
 }finally{

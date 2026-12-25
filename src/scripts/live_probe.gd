@@ -13,11 +13,11 @@ func run(tree: SceneTree, method: String, args: Dictionary) -> Dictionary:
 	if tree.current_scene == null:
 		return {"error":"No running scene"}
 	match method:
-		"camera":
+		"set_game_camera":
 			return camera(tree, args)
-		"performance":
+		"performance_measure":
 			return await performance(tree, clampi(int(args.get("frames",60)),2,600))
-		"intersections":
+		"intersection_scan":
 			await tree.physics_frame
 			if tree.current_scene == null:
 				return {"error":"Scene switched"}

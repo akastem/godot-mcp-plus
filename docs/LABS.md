@@ -55,14 +55,14 @@ Some checks need help from the game: one trusted node in the group `mcp_qa` with
 | `foot_sliding_check` | How far a foot moves while it touches the floor |
 | `animation_collision` | Whether a point or bone goes through objects |
 | `audio_analyze` | Peak, RMS and clipping of a source file, before the mix |
-| `audio_timeline` | When sources start and stop, frame by frame |
+| `audio_timeline_record` | When sources start and stop, frame by frame |
 
 ## Plans and reports
 
-- `batch` runs `steps` in order and writes an HTML and a JSON report. Temporary scene changes are undone even after an error. For input and game actions set `temporary:false`.
+- `review_run` runs `steps` in order and writes an HTML and a JSON report. Temporary scene changes are undone even after an error. For input and game actions set `temporary:false`.
 - `review_plan` saves, lists and runs named plans in `.godot/studio`.
-- `review_report` builds a report from the last batch. Move it together with the `live-frames` folder.
-- `capabilities` with `expected` checks that the client sees the current command list.
+- `review_report` builds a report from the last run. Move it together with the `live-frames` folder.
+- `capabilities_check` with `expected` checks that the client sees the current command list.
 
 ```json
 {"steps":[{"tool":"geometry_audit","args":{"frames":90}},{"tool":"cascade_profile","args":{"node_path":"Sun","frames":90,"modes":[0,1,2,4]}}]}

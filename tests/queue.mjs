@@ -58,7 +58,7 @@ try{
   transport.onmessage=receive;
   assert(answers.every(m=>m.result&&!m.result.isError),JSON.stringify(answers).slice(0,400));
   assert.deepEqual(answers.map(m=>m.id),['packet0','packet1','packet2','packet3']);
-  const batch=await call('batch',{steps:[{tool:'read_scene',args:{scene_path:scene}},{tool:'get_errors'},{tool:'serialize_runtime_tree'},{tool:'gpu_profile',args:{frames:20,warmup:5}}]});
+  const batch=await call('review_run',{steps:[{tool:'read_scene',args:{scene_path:scene}},{tool:'get_errors'},{tool:'serialize_runtime_tree'},{tool:'gpu_profile',args:{frames:20,warmup:5}}]});
   assert.equal(batch.passed,true);
   assert.equal(batch.restored,true);
   assert(JSON.stringify(batch.rows[0]).includes('QueueNode'));

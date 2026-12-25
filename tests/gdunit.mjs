@@ -1,34 +1,20 @@
-// Real gdUnit4 through live_run_gut_tests. Set GDUNIT_DIR to an addons/gdUnit4 folder.
+// gdUnit4 through live_run_gut_tests.
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import fs from 'node:fs';
 import {join,resolve} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
-assert(process.env.GDUNIT_DIR,'Set GDUNIT_DIR');
+import {framework} from './addons.mjs';
 fs.mkdirSync('build/qa',{recursive:true});
 const root=fs.mkdtempSync(resolve('build/qa','gdunit-'));
 fs.cpSync('tests/fixture',root,{recursive:true});
-fs.cpSync(process.env.GDUNIT_DIR,join(root,'addons/gdUnit4'),{recursive:true});
+fs.cpSync(framework('gdUnit4'),join(root,'addons/gdUnit4'),{recursive:true});
 console.log('PROJECT',root);
-const suite=(dir,name,body)=>{fs.mkdirSync(join(root,dir),{recursive:true});fs.writeFileSync(join(root,dir,name+'.gd'),'extends GdUnitTestSuite\n\n'+body);};
-suite('test/mixed','mixed_test',`func test_good() -> void:
-	assert_int(2 + 2).is_equal(4)
-
-func test_bad() -> void:
-	assert_str("a < b & c").is_equal("other")
-
-func test_later(do_skip := true, skip_reason := "not yet") -> void:
-	assert_bool(false).is_true()
-
-func test_rows(value: int, _test_parameters := [[1], [2]]) -> void:
-	assert_int(value).is_greater(0)
-`);
-suite('test/good','good_test','func test_one() -> void:\n\tassert_bool(true).is_true()\n\nfunc test_two() -> void:\n\tawait get_tree().process_frame\n\tassert_int(1).is_equal(1)\n');
-suite('test/orphan','orphan_test','func test_orphan() -> void:\n\tvar _node := Node.new()\n\tassert_bool(true).is_true()\n');
-suite('test/crash','crash_test','func test_crash() -> void:\n\tvar thing: Variant = null\n\tthing.call("missing")\n\tassert_bool(true).is_true()\n');
-suite('broken/suite','broken_test','func test_broken() -> void:\n\tvar x: int = "text"\n');
-suite('broken/suite','fine_test','func test_fine() -> void:\n\tassert_bool(true).is_true()\n');
+fs.cpSync('tests/suites/gdunit',join(root,'test'),{recursive:true});
+// A broken suite stops all others below the same folder.
+fs.mkdirSync(join(root,'broken'));
+fs.renameSync(join(root,'test/broken'),join(root,'broken/suite'));
 fs.mkdirSync(join(root,'empty'));
 const client=new Client({name:'gdunit-test',version:'1'},{capabilities:{}});
 await client.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env},stderr:'ignore'}));
@@ -40,6 +26,8 @@ const check=(name,fn)=>{try{fn();}catch(e){problems.push(name+': '+e.message.spl
 try{
   await call('open',{projectPath:root,scene:'res://lab.tscn',install:true});
   await sleep(2500);
+  const absent=await raw('run_gut_tests',{framework:'gut'});
+  check('no GUT',()=>{assert(absent.error);assert.match(absent.text,/GUT is not installed/);});
   const run=async dir=>{const r=await raw('run_gut_tests',{test_dir:dir});const d=JSON.parse(r.text.startsWith('{')?r.text:JSON.stringify({error:r.text}));show(dir,d);if(process.env.LOG)console.log(d.log);return d;};
   const mixed=await run('res://test/mixed');
   check('mixed',()=>{

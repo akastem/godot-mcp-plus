@@ -116,7 +116,7 @@ func execute(t,op,a):
         "animation_scrub":return await scrub(a)
         "animation_collision","foot_sliding_check":return await track(op,a)
         "audio_analyze":return sound(a)
-        "audio_timeline":return await timeline(a)
+        "audio_timeline_record":return await timeline(a)
     return {"error":"Unknown gameplay operation"}
 
 func node(path):

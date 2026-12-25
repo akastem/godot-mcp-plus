@@ -16,7 +16,7 @@ for(const line of fs.readFileSync('docs/CATALOG.md','utf8').split(/\r?\n/)){
  const [,first,second]=line.split('|').map(f=>f.trim());
  expected.add(second.startsWith('live_')?second:first);
 }
-assert.equal(expected.size,327);
+assert.equal(expected.size,329);
 let previous;
 for(let session=1;session<=2;session++){
  const client=new Client({name:'reconnect-test',version:'1'},{capabilities:{}});
@@ -30,17 +30,17 @@ for(let session=1;session<=2;session++){
    }
    const initial=await groups();
    const base=(await client.listTools()).tools;
-   assert.equal(base.length,327);
-   assert.equal(initial.published,327);
+   assert.equal(base.length,329);
+   assert.equal(initial.published,329);
    assert.deepEqual(new Set(base.map(t=>t.name)),expected);
    const compact=await groups({action:'disable',groups:['all']});
-   assert(compact.published<327);
-   assert.equal((await groups({action:'reset'})).published,327);
-   assert.equal(initial.total,327);
+   assert(compact.published<329);
+   assert.equal((await groups({action:'reset'})).published,329);
+   assert.equal(initial.total,329);
    const full=await groups({action:'enable',groups:['all']});
    const tools=(await client.listTools()).tools;
-   assert.equal(full.published,327);
-   assert.equal(tools.length,327);
+   assert.equal(full.published,329);
+   assert.equal(tools.length,329);
    assert.deepEqual(new Set(tools.map(t=>t.name)),expected);
    for(const t of tools){
      assert(t.description && t.inputSchema.type==='object',t.name);
@@ -49,7 +49,7 @@ for(let session=1;session<=2;session++){
    }
    if(previous)assert.deepEqual(tools,previous);
    previous=tools;
-   const version=await client.callTool({name:'get_godot_version',arguments:{}});
+   const version=await client.callTool({name:'cli_get_godot_version',arguments:{}});
    assert(!version.isError,version.content[0].text);
    console.log({session,base:base.length,all:tools.length,unique:expected.size,bridge:full.bridge,godot:version.content[0].text});
  }finally{await client.close()}

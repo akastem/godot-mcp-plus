@@ -84,8 +84,8 @@ try{
   assert(Date.now()-from<8000&&long.input_cut&&row('pressed',long).calls>10,JSON.stringify([Date.now()-from,long.input_cut]));
   assert.equal(row('pressed',await call('script_profile',{seconds:0.5})),undefined);
   // A plan that takes everything back accepts the measurement, but no input.
-  assert.equal((await call('batch',{steps:[{tool:'script_profile',args:{seconds:0.3}}]})).passed,true);
-  const plan=await raw('batch',{steps:[{tool:'script_profile',args:{seconds:0.3,sequence:[{at_frame:1,event:key(true)}]}}]});
+  assert.equal((await call('review_run',{steps:[{tool:'script_profile',args:{seconds:0.3}}]})).passed,true);
+  const plan=await raw('review_run',{steps:[{tool:'script_profile',args:{seconds:0.3,sequence:[{at_frame:1,event:key(true)}]}}]});
   assert(plan.error&&/temporary=false/.test(plan.text),plan.text);
   // The game is not slowed down afterwards: no more profiler data arrives.
   await call('stop_scene');

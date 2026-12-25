@@ -30,7 +30,7 @@ try{
   const dir=join(root,'addons/godot_mcp'),sum=createHash('sha256');
   const files=fs.readdirSync(dir,{recursive:true}).map(f=>f.replaceAll('\\','/')).filter(f=>fs.statSync(join(dir,f)).isFile()).sort();
   for(const f of files)sum.update(f+'\n'+fs.readFileSync(join(dir,f),'utf8').replaceAll('\r\n','\n'));
-  assert.equal(sum.digest('hex'),'dbacf3005b46c3e98d667ca26ce322b82e6d02e07c945a4bf9c37de025077dad','The addon changed. Raise marker in src/live.js, add the hashes of the old files to src/shipped.js and update this digest');
+  assert.equal(sum.digest('hex'),'b5132776de835ba3832e8da251bce06189690edbab2404c9471fd687efc611a5','The addon changed. Raise marker in src/live.js, add the hashes of the old files to src/shipped.js and update this digest');
   blocked(1);
   fs.writeFileSync(join(root,'a'),'1');
   move(join(root,'a'),join(root,'b'));

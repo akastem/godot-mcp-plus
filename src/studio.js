@@ -31,20 +31,20 @@ add('shadow_analyze','Compare temporal residuals and edge roughness with and wit
 add('motion_analyze','Track initial mesh depth per sampled ray during camera yaw or translation in a static scene. Ignores deformation and subsequent occlusion.',{...track,translation_step:v,...nodes});
 add('artifact_bisect','Temporarily isolate named changes one at a time and rank by temporal artifact reduction.',{...track,plane:list(num,4,4),variants},['variants']);
 add('scene_search','Filter runtime nodes by name glob, type, material substring, size, distance and current visibility.',{pattern:text,class_name:text,material:text,near:v,radius:num,min_size:num,max_size:num,visible:bool,limit:count(500)});
-add('scene_measure','World AABBs, origin separation, clearance and orientation angle.',{...node,other:text},['node_path']);
+add('scene_measure','Measure a node of the RUNNING game: its box in world space. With other also the distance of the origins, the gap between the boxes and the angle between the two.',{...node,other:text},['node_path']);
 add('object_snap','Drop the bottom of a visual AABB onto static mesh ground along -Y. Defaults to dry run.',{...target,ground:text,height:num,offset:num},['node_path','ground']);
-add('placement_validate','Check gaps, burial and pairwise world AABB overlaps as candidates.',{...nodes,ground:text,tolerance:num},['paths']);
+add('placement_validate','Check whether objects float above the ground, sink into it or overlap each other. Compares boxes in world space, so the results are candidates.',{...nodes,ground:text,tolerance:num},['paths']);
 add('scene_scatter','Seeded mesh placements on ground, respecting spacing and slope. Clones mesh/material only. Defaults to dry run.',{...target,ground:text,center:v,radius:{type:'number',exclusiveMinimum:0},seed:count(2147483647,0),spacing:num,count:count(200),max_slope:num},['node_path','ground','center','radius','count']);
 add('scene_batch_edit','Validate or apply temporary visual property edits. Use transaction to undo. Dry run by default.',{changes,...dry},['changes']);
-add('performance_breakdown','Profile baseline and each group hidden in isolation. Whole viewport timing, groups are not additive.',{groups:list(obj({label:text,...nodes},['label','paths']),10),...range},['groups']);
+add('performance_breakdown','Find out which part of the scene costs frame time: hides each given group of nodes in turn and compares with the baseline. Whole viewport timing, groups are not additive.',{groups:list(obj({label:text,...nodes},['label','paths']),10),...range},['groups']);
 const ceilings=Object.fromEntries(['visible_primitives','shadow_primitives','visible_draws','shadow_draws'].map(k=>[k,{type:'integer',minimum:0}]));
-add('geometry_audit','Measure visible and shadow viewport primitives/draws and frame times. Inspect directional light splits, large caster bounds and source counts. Optional p95 budgets.',{...range,...focus,limit:count(80),min_triangles:count(1000000000,0),budgets:obj(ceilings)});
-add('cascade_profile','Frozen QA scene only. Keep the directional light on, measure baseline and temporary 0/1/2/4 cascade alternatives, restore each and recheck. Viewport totals, not individual split timings.',{...range,...node,modes:{...list(choice(0,1,2,4),4),uniqueItems:true}},['node_path']);
+add('geometry_audit','Find geometry that is too heavy: primitives and draws of the main view and of the shadow passes, the largest shadow casters, directional light splits. Optional p95 budgets. Frame times are included, but for speed alone use live_performance_measure.',{...range,...focus,limit:count(80),min_triangles:count(1000000000,0),budgets:obj(ceilings)});
+add('cascade_profile','Compare the shadow cascade modes (1, 2 or 4 splits, 0 = no shadows) of ONE DirectionalLight3D by frame time and shadow geometry. Frozen QA scene only. The light stays on, every trial is restored and the baseline rechecked. Viewport totals, not individual split timings.',{...range,...node,modes:{...list(choice(0,1,2,4),4),uniqueItems:true}},['node_path']);
 add('overdraw_analyze','Capture Godot overdraw and estimate bright regions. Relative heat, not exact fragment counts.',region);
-add('drawcall_analyze','Actual viewport counters plus visible surface/material grouping and instancing candidates.');
+add('drawcall_analyze','Find out what causes many draw calls: counters of the viewport, visible surfaces grouped by material, and meshes that could be drawn as instances.');
 add('lod_analyze','Find meshes with high source triangle count for projected size and report surface LOD availability.',{min_triangles:count(10000000),max_pixels:num,limit:count(100)});
 add('memory_analyze','RenderingServer memory counters and top unique referenced meshes and textures with approximate source bytes.',{limit:count(100)});
-add('quality_optimizer','Rank profiles by image error within frame budget. Restores every trial. Static camera required.',{variants,...range,budget_ms:{type:'number',exclusiveMinimum:0},max_mae:num},['variants','budget_ms']);
+add('quality_optimizer','Choose among SEVERAL variants of visual settings: the one closest to the original picture within budget_ms of frame time. For one change use live_fx_compare. Restores every trial. Static camera required.',{variants,...range,budget_ms:{type:'number',exclusiveMinimum:0},max_mae:num},['variants','budget_ms']);
 add('game_checkpoint','Save/restore a named checkpoint using the project’s mcp_qa adapter. In-memory only.',{...id,action:choice('save','restore','list')},['action']);
 const events=list(obj({at_frame:count(599,0),key:text,pressed:bool,relative:list(num,2,2)},['at_frame']),256);
 add('player_record','Record gameplay key transitions, relative mouse motion and camera route. Optional frame-indexed stimulus for tests.',{...id,frames:count(600),events},['name','frames']);
@@ -58,11 +58,11 @@ const samples={...node,bone:text,frames:count(240,2),floor_y:num,tolerance:num};
 add('foot_sliding_check','Track world XZ drift during floor contact. Supply a foot node or Skeleton3D and bone.',samples,['node_path','floor_y']);
 add('animation_collision','Sample moving point/bone in specified mesh AABBs, or physics sphere overlaps. Optional mcp_qa path.',{...samples,...nodes,radius:num,adapter:bool});
 add('audio_analyze','Decode a local res:// audio stream or player to measure sample peak, RMS, clipping and edge/cut risk.',{...node,stream:{...text,pattern:'^res://[^:]+\\.(ogg|wav|mp3)$'},seconds:count(60)});
-add('audio_timeline','Capture audio player starts, interruptions and stops, synchronized to animation and gameplay markers.',{frames:count(600),...nodes});
-add('transaction','Mark an undo boundary, roll back or accept pending in-memory edits. Applies to studio scene operations.',{action:choice('begin','rollback','commit','status')},['action']);
-add('capabilities','Check installed tools against expected names, live runtime protocol and Godot renderer.',{expected:list(text,150)});
+add('audio_timeline_record','Record when audio players start, stop, loop or switch the sound, frame by frame, together with animation and gameplay markers.',{frames:count(600),...nodes});
+add('transaction','Undo or accept temporary edits in the RUNNING game made by live_scene_batch_edit, live_object_snap and live_scene_scatter, and by nothing else. begin marks a point, rollback returns to it, or undoes all without one. commit accepts, status counts. For the editor use live_undo_last.',{action:choice('begin','rollback','commit','status')},['action']);
+add('capabilities_check','Check that client, server and game fit together: which of the expected commands are missing, whether the addon in the running game matches, its Godot version, renderer and graphics card. For problems with the setup use live_status.',{expected:list(text,150)});
 const steps=list(obj({tool:name,args:{type:'object'}},['tool']),48);
-add('batch','Execute studio/read-only steps sequentially with optional rollback. Saves results and HTML.',{steps,temporary:bool},['steps']);
+add('review_run','Execute studio/read-only steps sequentially with optional rollback. Saves results and HTML.',{steps,temporary:bool},['steps']);
 add('review_plan','Save, read or run a named JSON plan on this project. Stores versioned plans under .godot.',{...id,action:choice('save','get','run'),steps,temporary:bool},['name','action']);
 add('review_report','Generate a local HTML and JSON report from most recent batch or supplied rows.',{rows:list({type:'object'},100),title:text});
 export const studioTools=tools;
@@ -87,7 +87,7 @@ function save(file,data){
 }
 let last;
 function report(dir,rows,title='Godot · Studio'){
-  if(!rows)throw Error('Run a batch first');
+  if(!rows)throw Error('Run live_review_run first');
   const file=join(dir,randomUUID());
   save(file+'.json',rows);
   const items=rows.map((r,i)=>{
@@ -98,21 +98,21 @@ function report(dir,rows,title='Godot · Studio'){
   fs.writeFileSync(file+'.html','<!doctype html><meta charset=utf-8><title>'+esc(title)+'</title><style>body{background:#122130;color:#dbecff;max-width:1100px;margin:auto;font:16px system-ui}section{border-top:1px solid #536576;padding:12px}img{width:46%;margin:1%}summary{color:#7de3ca;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>'+esc(title)+'</h1>'+items,{flag:'wx'});
   return {html:file+'.html',json:file+'.json'};
 }
-const readonly=new Set(['take_screenshot','fx_inspect','light_meter','flicker','gpu_profile','light_inventory','performance']);
+const readonly=new Set(['take_screenshot','fx_inspect','light_meter','flicker_measure','gpu_profile','light_inventory','performance_measure']);
 export async function studioCall(op,a,env){
   const valid=specs.get(op);
   if(!valid(a))throw Error(ajv.errorsText(valid.errors));
   const {invoke,root,names,ready,legacy}=env;
-  if(op==='capabilities'){
+  if(op==='capabilities_check'){
     const missing=(a.expected??[]).filter(n=>!names.includes(n));
     const runtime=ready?await invoke(op,{}):null;
     return {version:7,live_tools:names.length,signature:createHash('sha256').update(names.slice().sort().join()).digest('hex'),missing,runtime,compatible:!missing.length&&(!ready||runtime?.protocol===7)};
   }
   if(!root)throw Error('Call live_open first');
-  if(!ready&&!['batch','review_plan','review_report'].includes(op))throw Error('Start live_run_scene first');
+  if(!ready&&!['review_run','review_plan','review_report'].includes(op))throw Error('Start live_run_scene first');
   const dir=storage(root);
   if(op==='review_report')return report(dir,a.rows??(last?.dir===dir?last.rows:null),a.title);
-  if(op==='review_plan'||op==='batch'){
+  if(op==='review_plan'||op==='review_run'){
     let steps=a.steps;
     if(op==='review_plan'){
       const file=join(dir,'plan-'+a.name+'.json');
@@ -123,19 +123,19 @@ export async function studioCall(op,a,env){
         a.temporary??=plan.temporary;
       }
     }
-    if(!specs.get('batch')({steps,temporary:a.temporary}))throw Error('Invalid plan');
+    if(!specs.get('review_run')({steps,temporary:a.temporary}))throw Error('Invalid plan');
     const temporary=a.temporary!==false;
     for(const s of steps){
       const validate=specs.get(s.tool);
       const external=env.resolve(s.tool);
       if(!validate&&!readonly.has(s.tool)){
-        if(!external||external.provider==='dap'||(external.provider==='studio'&&!external.key.startsWith('shader_')&&external.key!=='scenario'))throw Error('Unsupported step '+s.tool);
+        if(!external||external.provider==='dap'||(external.provider==='studio'&&!external.key.startsWith('shader_')&&external.key!=='scenario_run'))throw Error('Unsupported step '+s.tool);
         if(!external.validate(s.args??{}))throw Error(s.tool+' '+JSON.stringify(external.validate.errors));
         // Only its input changes the game.
         const reads=external.tool.annotations?.readOnlyHint||external.key==='script_profile'&&!s.args?.sequence;
         if(temporary&&(!reads||['await_condition','monitor_properties'].includes(external.key)&&s.args?.setup_code||s.args?.apply||s.args?.save_to))throw Error('Use temporary=false for '+s.tool);
       }
-      if(['batch','review_plan','review_report','transaction'].includes(s.tool))throw Error('Unsupported step '+s.tool);
+      if(['review_run','review_plan','review_report','transaction'].includes(s.tool))throw Error('Unsupported step '+s.tool);
       if(validate&&!validate(s.args??{}))throw Error(s.tool+' '+ajv.errorsText(validate.errors));
       if(temporary&&(['player_record','player_replay','game_checkpoint','game_regression'].includes(s.tool)||s.args?.use||s.tool==='animation_scrub'&&s.args?.restore===false))throw Error('Use temporary=false for stateful step '+s.tool);
     }

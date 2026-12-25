@@ -7,7 +7,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
 const tests=dirname(fileURLToPath(import.meta.url));
-const dir=resolve(process.argv[2]||'live-results');
+const dir=resolve(process.argv[2]||'build/qa');
 fs.mkdirSync(dir,{recursive:true});
 const root=fs.mkdtempSync(join(dir,'studio-'));
 console.log('PROJECT',root);
@@ -42,12 +42,12 @@ const query={...target,other:'Base'};
 const scatter={...snap,center:[0,1,0],count:5,radius:1.55,spacing:.55,seed:10};
 const before=()=>call('scene_measure',query);
 try {
-  assert(!(await call('capabilities',{expected:['missing']})).compatible);
+  assert(!(await call('capabilities_check',{expected:['missing']})).compatible);
   await call('open',{projectPath:root,scene,install:true});
   await sleep(2300);
   await call('run_scene',{scene,wait_for_runtime:true});
   await sleep(1500);
-  const capabilities=await call('capabilities',{expected:['live_scene_scatter']});
+  const capabilities=await call('capabilities_check',{expected:['live_scene_scatter']});
   assert(capabilities.compatible&&capabilities.runtime.protocol===7);
   const measure={frames:12,warmup:10};
   const scan=await call('geometry_audit',{...measure,min_triangles:0,limit:1,focus_index:0});
@@ -82,8 +82,8 @@ try {
   assert((await call('transaction',{action:'rollback'})).restored);
   assert.deepEqual(await before(),original);
   const steps=[{tool:'scene_batch_edit',args:{dry_run:false,changes:[{...target,properties:{visible:false}}]}},{tool:'scene_search',args:{pattern:'Mesh',visible:true}}];
-  assert((await call('batch',{steps})).restored);
-  await call('batch',{steps:[steps[0],{tool:'scene_measure',args:{node_path:'missing'}}]},true);
+  assert((await call('review_run',{steps})).restored);
+  await call('review_run',{steps:[steps[0],{tool:'scene_measure',args:{node_path:'missing'}}]},true);
   assert.equal((await call('scene_search',{pattern:'Mesh',visible:true})).total,2);
   assert.equal((await call('transaction',{action:'status'})).depth,0);
   await call('review_plan',{name:'sample',action:'save',steps});
@@ -109,7 +109,7 @@ try {
   await call('player_replay',{name:'sample',checkpoint:'pose'});
   assert((await call('interaction_test',{expected:'inspect'})).passed);
   await call('audio_analyze',{stream:'res://silence.wav'});
-  await call('audio_timeline',{frames:8});
+  await call('audio_timeline_record',{frames:8});
   const changes=[{...target,properties:{visible:false}}];
   const variants=[{label:'hide',changes}];
   const track={frames:6,warmup:6,stride:50};

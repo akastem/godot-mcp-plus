@@ -1,0 +1,242 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://hall.gd" id="hall"]
+[ext_resource type="Shader" path="res://dust.gdshader" id="dust"]
+
+[sub_resource type="Environment" id="air"]
+background_mode = 1
+background_color = Color(0.02, 0.03, 0.05, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.35, 0.45, 0.6, 1)
+ambient_light_energy = 0.3
+tonemap_mode = 3
+ssr_enabled = true
+glow_enabled = true
+glow_bloom = 0.1
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.006
+
+[sub_resource type="StandardMaterial3D" id="stone"]
+albedo_color = Color(0.2, 0.18, 0.15, 1)
+roughness = 0.8
+
+[sub_resource type="StandardMaterial3D" id="gloss"]
+albedo_color = Color(0.12, 0.1, 0.09, 1)
+metallic = 0.4
+roughness = 0.15
+
+[sub_resource type="StandardMaterial3D" id="lamp"]
+emission_enabled = true
+emission = Color(1, 0.6, 0.25, 1)
+emission_energy_multiplier = 6.0
+
+[sub_resource type="StandardMaterial3D" id="beam"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+albedo_color = Color(1, 0.8, 0.5, 0.15)
+
+[sub_resource type="BoxMesh" id="floor"]
+material = SubResource("gloss")
+size = Vector3(12, 0.2, 16)
+
+[sub_resource type="BoxMesh" id="wall"]
+material = SubResource("stone")
+size = Vector3(12, 7, 0.3)
+
+[sub_resource type="BoxMesh" id="side"]
+material = SubResource("stone")
+size = Vector3(0.3, 7, 16)
+
+[sub_resource type="BoxMesh" id="column"]
+material = SubResource("stone")
+size = Vector3(0.6, 6, 0.6)
+
+[sub_resource type="BoxMesh" id="plinth"]
+material = SubResource("gloss")
+size = Vector3(1.6, 3, 1.6)
+
+[sub_resource type="SphereMesh" id="bulb"]
+material = SubResource("lamp")
+radius = 0.12
+height = 0.24
+
+[sub_resource type="CylinderMesh" id="shaft"]
+material = SubResource("beam")
+top_radius = 0.2
+bottom_radius = 0.7
+height = 6.0
+
+[sub_resource type="ParticleProcessMaterial" id="drift"]
+emission_shape = 3
+emission_box_extents = Vector3(3, 2, 2)
+gravity = Vector3(0, 0.02, 0)
+
+[sub_resource type="ShaderMaterial" id="grain"]
+shader = ExtResource("dust")
+
+[sub_resource type="QuadMesh" id="speck"]
+material = SubResource("grain")
+size = Vector2(0.06, 0.06)
+
+[node name="Main" type="Node3D"]
+script = ExtResource("hall")
+
+[node name="World" type="WorldEnvironment" parent="."]
+environment = SubResource("air")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.8, -0.35, 0.49, 0, 0.81, 0.58, -0.6, -0.46, 0.65, 4, 8, 8)
+light_energy = 4.5
+shadow_enabled = true
+
+[node name="Lens" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.2, 3.8, 12.3)
+current = true
+fov = 30.0
+
+[node name="Hall" type="Node3D" parent="."]
+
+[node name="Atlas" type="MeshInstance3D" parent="Hall"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
+mesh = SubResource("floor")
+
+[node name="Back" type="MeshInstance3D" parent="Hall"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.5, -8)
+mesh = SubResource("wall")
+
+[node name="Left" type="MeshInstance3D" parent="Hall"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 3.5, 0)
+mesh = SubResource("side")
+
+[node name="Plinth" type="MeshInstance3D" parent="Hall"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+mesh = SubResource("plinth")
+
+[node name="Column0" type="MeshInstance3D" parent="Hall"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3, -4)
+mesh = SubResource("column")
+
+[node name="Column1" type="MeshInstance3D" parent="Hall"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3, -1)
+mesh = SubResource("column")
+
+[node name="Column2" type="MeshInstance3D" parent="Hall"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3, 2)
+mesh = SubResource("column")
+
+[node name="Column3" type="MeshInstance3D" parent="Hall"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 3, -4)
+mesh = SubResource("column")
+
+[node name="Column4" type="MeshInstance3D" parent="Hall"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 3, -1)
+mesh = SubResource("column")
+
+[node name="Column5" type="MeshInstance3D" parent="Hall"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 3, 2)
+mesh = SubResource("column")
+
+[node name="Lamp0" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.6, 3.4, -5)
+light_color = Color(1, 0.65, 0.35, 1)
+light_energy = 1.5
+omni_range = 4.0
+
+[node name="Bulb" type="MeshInstance3D" parent="Lamp0"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("bulb")
+
+[node name="Lamp1" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.6, 3.4, -5)
+light_color = Color(1, 0.65, 0.35, 1)
+light_energy = 1.5
+omni_range = 4.0
+
+[node name="Bulb" type="MeshInstance3D" parent="Lamp1"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("bulb")
+
+[node name="Lamp2" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.6, 3.4, -2.5)
+light_color = Color(1, 0.65, 0.35, 1)
+light_energy = 1.5
+omni_range = 4.0
+
+[node name="Bulb" type="MeshInstance3D" parent="Lamp2"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("bulb")
+
+[node name="Lamp3" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.6, 3.4, -2.5)
+light_color = Color(1, 0.65, 0.35, 1)
+light_energy = 1.5
+omni_range = 4.0
+
+[node name="Bulb" type="MeshInstance3D" parent="Lamp3"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("bulb")
+
+[node name="Lamp4" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.6, 3.4, 0)
+light_color = Color(1, 0.65, 0.35, 1)
+light_energy = 1.5
+omni_range = 4.0
+
+[node name="Bulb" type="MeshInstance3D" parent="Lamp4"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("bulb")
+
+[node name="Lamp5" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.6, 3.4, 0)
+light_color = Color(1, 0.65, 0.35, 1)
+light_energy = 1.5
+omni_range = 4.0
+
+[node name="Bulb" type="MeshInstance3D" parent="Lamp5"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("bulb")
+
+[node name="Lamp6" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.6, 3.4, 2.5)
+light_color = Color(1, 0.65, 0.35, 1)
+light_energy = 1.5
+omni_range = 4.0
+
+[node name="Bulb" type="MeshInstance3D" parent="Lamp6"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("bulb")
+
+[node name="Lamp7" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.6, 3.4, 2.5)
+light_color = Color(1, 0.65, 0.35, 1)
+light_energy = 1.5
+omni_range = 4.0
+
+[node name="Bulb" type="MeshInstance3D" parent="Lamp7"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("bulb")
+
+[node name="Dust" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 3.5, 4)
+emitting = false
+amount = 300
+lifetime = 2.0
+preprocess = 2.0
+process_material = SubResource("drift")
+draw_pass_1 = SubResource("speck")
+
+[node name="Beam0" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 3, 1.5)
+visible = false
+mesh = SubResource("shaft")
+
+[node name="Beam1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 1.5)
+visible = false
+mesh = SubResource("shaft")
+
+[node name="Beam2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 3, 1.5)
+visible = false
+mesh = SubResource("shaft")

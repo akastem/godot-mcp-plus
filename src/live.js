@@ -1,7 +1,7 @@
 // Deliberately import only the transport and schemas. No HTTP proxy, port
 // takeover, global configuration change or competing stdio server.
 import { createCatalog,watchFields,batches } from './catalog.js';
-import { setting } from './version.js';
+import { setting,engineVersion,otherVersion } from './version.js';
 import { editorServices } from './services.js';
 import { installWorkbench } from './addon.js';
 import { shipped } from './shipped.js';
@@ -41,10 +41,11 @@ export const liveTools = [
   ...runtimeFX,
   custom('open','Connect to a trusted Godot 4 project. Joins its editor if it is already open with the addon, otherwise starts one. Set install=true once to add the addon: a closed project gets it with a backup of project.godot, for an open editor pass attach=true as well and enable the plugin there. Never replaces a foreign addon.',{
     projectPath:{type:'string',description:'Absolute project directory'},scene:str,install:{type:'boolean'},
-    attach:{type:'boolean',description:'Default: join the editor of this project if it is open with the addon, else start one. true only joins, false always starts.'}
+    attach:{type:'boolean',description:'Default: join the editor of this project if it is open with the addon, else start one. true only joins, false always starts.'},
+    allow_upgrade:{type:'boolean',description:'Permit an editor of another Godot version than the project was saved with. It rewrites project.godot at once and may convert scenes and resources, so ask the developer first. project.godot is backed up.'}
   },['projectPath']),
   custom('status','Check this server’s editor and runtime connections, project path and editor process exit status. With projectPath also check Godot, the addon, an open editor and .NET for that project, with a fix for each problem.',{projectPath:str}),
-  custom('scenario','On a running game: capture a baseline, replay frame-indexed live_send_input events, wait, capture and compare, then assert optional node properties and pixel thresholds. Returns a failed MCP result if an assertion fails.',{
+  custom('scenario_run','On a running game: capture a baseline, replay frame-indexed live_send_input events, wait, capture and compare, then assert optional node properties and pixel thresholds. Returns a failed MCP result if an assertion fails.',{
     watch:{type:'object',properties:watchFields,required:['node_path','frames'],additionalProperties:false},
     ui:{type:'array',maxItems:32,items:{type:'object',properties:{click:str,text:str,frames:{type:'integer',minimum:1,maximum:600}},additionalProperties:false}},
     sequence:{type:'array',minItems:0,maxItems:512,items:{type:'object',properties:{at_frame:{type:'integer',minimum:0},event:{type:'object'}},required:['at_frame','event']}},
@@ -53,21 +54,21 @@ export const liveTools = [
     min_changed_pixels:{type:'integer',minimum:0},max_changed_pixels:{type:'integer',minimum:0},
     tolerance:{type:'integer',minimum:0,maximum:255}
   }),
-  custom('camera','Move the running game Camera3D by absolute world position, look_at and/or fov in degrees. Defaults to active camera. Returns its resulting pose.',{
+  custom('set_game_camera','Move the running game Camera3D by absolute world position, look_at and/or fov in degrees. Defaults to active camera. Returns its resulting pose.',{
     node_path:str,position:vector,look_at:vector,fov:{type:'number',minimum:1,maximum:179},make_current:{type:'boolean'}
   }),
-  custom('performance','Sample real game frame times, FPS, draw calls, rendering primitives and static MeshInstance3D source triangle count. Default 60 frames.',{frames:{type:'integer',minimum:2,maximum:600}}),
-  custom('intersections','Check a running 3D subtree for actual physics overlaps and triangle surface intersections. Read truncation and skipped lists. Paths relative to current scene.',{node_path:str,max_edge_tests:{type:'integer',minimum:1,maximum:500000}}),
+  custom('performance_measure','Start here when the RUNNING game is slow. Samples FPS, frame times, draw calls, rendering primitives and the source triangles of visible meshes, 60 frames by default. To tell the graphics card from the processor use live_gpu_profile, for slow scripts live_script_profile.',{frames:{type:'integer',minimum:2,maximum:600}}),
+  custom('intersection_scan','Check a running 3D subtree for actual physics overlaps and triangle surface intersections. Read truncation and skipped lists. Paths relative to current scene.',{node_path:str,max_edge_tests:{type:'integer',minimum:1,maximum:500000}}),
   ...allTools.filter(t=>exposed.has(t.name)).map(t=>({...structuredClone(t),name:'live_'+t.name,description:'After live_open. '+t.description}))
 ];
 export const catalog=createCatalog(liveTools);
 const fxNames=runtimeFX.map(t=>t.name.slice(5));
-for(const name of ['camera','performance','intersections','shader_lab','studio','watch','ui_check',...fxNames]) RUNTIME_ONLY_TOOLS.add(name);
+for(const name of ['set_game_camera','camera_shots','performance_measure','intersection_scan','shader_lab','studio','watch','ui_check',...fxNames]) RUNTIME_ONLY_TOOLS.add(name);
 
 const addonPath = 'res://addons/godot_mcp/';
 const plugin = addonPath+'plugin.cfg';
 const autoload = '*'+addonPath+'runtime/mcp_runtime.gd';
-const marker = 'live-probe-1.3.0-v13';
+const marker = 'live-probe-1.3.0-v16';
 // On Windows a scanner may hold freshly copied files for a moment.
 export function move(from,to){
   for(let left=40;;left--){
@@ -124,7 +125,7 @@ function prepare(dir) {
     '\t\t_socket.send_text(JSON.stringify(WireText.clean_tree(msg)))'].join('\n'));
   patch(join(dir,'plugin.gd'),'var result: Dictionary = await _tool_executor.execute_tool(tool_name, args)',[
     'var result: Dictionary',
-    '\tif tool_name == "fx_editor":',
+    '\tif tool_name == "fx_edit":',
     '\t\tvar fx = preload("res://addons/godot_mcp/runtime/lighting.gd").new()',
     '\t\tresult = fx.editor(self,args)',
     '\telse:',
@@ -185,7 +186,7 @@ function prepare(dir) {
     '\t\t\t\tvar measured: Dictionary = await fx.run(get_tree(), tool_name, args)',
     '\t\t\t\t_send_async_result(rid, not measured.has("error"), measured)',
     '\t\t\t\treturn',
-    '\t\t\tif tool_name in ["performance", "camera", "intersections"]:',
+    '\t\t\tif tool_name in ["performance_measure", "set_game_camera", "intersection_scan"]:',
     '\t\t\t\tvar probe = preload("res://addons/godot_mcp/runtime/live_probe.gd").new()',
     '\t\t\t\tvar report: Dictionary = await probe.run(get_tree(), tool_name, args)',
     '\t\t\t\t_send_async_result(rid, not report.has("error"), report)',
@@ -281,7 +282,7 @@ function migrate(dir,backup) {
   }
 }
 
-const older=[1,2,3,4,5,6,7,8,9,10,11,12].map(v=>'live-probe-1.3.0-v'+v);
+const older=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15].map(v=>'live-probe-1.3.0-v'+v);
 export function addonState(root){
   const dir=join(root,'addons/godot_mcp'),file=join(dir,'.live-version');
   const version=fs.existsSync(file)?fs.readFileSync(file,'utf8'):'';
@@ -412,7 +413,14 @@ async function open(args,exe) {
     return {connected:false,installed:true,next:'Switch to the open editor so that it scans the new files. Then enable Godot MCP in Project Settings > Plugins and call live_open again.'};
   }
   if(pid&&addonState(root).state!=='current')throw Error('The open editor runs an older addon. Save and close it, then call live_open with install=true.');
-  const backup=pid?undefined:ensureAddon(root,args.install===true);
+  const other=pid?null:otherVersion(fs.readFileSync(join(root,'project.godot'),'utf8'),engineVersion(exe));
+  if(other&&!args.allow_upgrade)throw Error('This project was saved with Godot '+other.project+', but the server uses Godot '+other.engine+'. The editor would rewrite project.godot and may convert scenes and resources. Nothing was changed. Set GODOT_PATH to Godot '+other.project+', or pass allow_upgrade=true if the developer agrees.');
+  let backup=pid?undefined:ensureAddon(root,args.install===true);
+  if(other&&!backup){
+    backup=join(root,'.godot','live-backup-'+randomUUID()+'.txt');
+    fs.mkdirSync(dirname(backup),{recursive:true});
+    fs.copyFileSync(join(root,'project.godot'),backup,fs.constants.COPYFILE_EXCL);
+  }
   studioRoot=root;
   bridge?.stop();
   const secret=randomBytes(32).toString('hex');
@@ -429,20 +437,21 @@ async function open(args,exe) {
     if(pid)return await joinEditor(root,pid,secret,scene,exe);
     services=await editorServices(undefined,exe);
     await startBridge();
-    const env={...process.env,...services.env,GODOT_MCP_PORT:String(bridge.getStatus().port),GODOT_MCP_SECRET:secret,GODOT_LIVE_PROOF:proof};
+    const env={...process.env,...services.env,GODOT_MCP_PORT:String(bridge.getStatus().port),GODOT_MCP_SECRET:secret,GODOT_LIVE_PROOF:proof,GODOT_LIVE_MANAGED:'1'};
     const log=join(root,'.godot','live-editor.log');
     fs.mkdirSync(dirname(log),{recursive:true});
     const fd=fs.openSync(log,'a');
     let failure;
     attached=undefined;
     try {
-      editor=spawn(exe,['--editor','--path',root,...(setting('VERBOSE')==='1'?['--verbose']:[]),...services.argv,...(scene?[scene]:[])],{stdio:['ignore',fd,fd],windowsHide:true,env});
+      // Without detached Windows ends the editor together with this server, unsaved work included.
+      editor=spawn(exe,['--editor','--path',root,...(setting('VERBOSE')==='1'?['--verbose']:[]),...services.argv,...(scene?[scene]:[])],{stdio:['ignore',fd,fd],windowsHide:true,detached:true,env});
       editor.once('error',e=>{failure=e;});
       editor.unref();
     } finally { fs.closeSync(fd); }
     for(let i=0;i<220;i++){
       if(failure) throw failure;
-      if(bridge.isConnected()) return {...bridge.getStatus(),backup,log};
+      if(bridge.isConnected()) return {...bridge.getStatus(),backup,...(other?{upgraded_from:other.project}:{}),log};
       await sleep(100);
     }
     throw Error('Editor connection timeout; check live_status and '+log);
@@ -472,6 +481,22 @@ async function joinEditor(root,pid,secret,scene,exe){
   attached=pid;
   if(scene)await bridge.invokeTool('open_in_godot',{path:scene});
   return {...bridge.getStatus(),attached:true,pid,log:null};
+}
+
+// The editor answers first and then quits.
+async function closeEditor(row,args){
+  const child=editor,pid=attached;
+  const result=await services.call(row,args,studioRoot,dispatch);
+  const runs=()=>{
+    if(child)return alive(child);
+    try{process.kill(pid,0);return true;}catch(e){return e.code==='EPERM';}
+  };
+  for(let i=0;i<200&&runs();i++)await sleep(100);
+  if(runs())return {...result,closed:false,hint:'The editor still runs. It may be finishing an import or an export, check live_status.'};
+  services.close();
+  bridge.stop();
+  attached=undefined;
+  return {...result,closed:true};
 }
 
 async function scenario(args) {
@@ -509,7 +534,7 @@ async function scenario(args) {
 function dispatch(tool,params){
   // invokeTool captures its timeout synchronously for these long operations.
   const normal=bridge.timeout;
-  if(tool.startsWith('workbench.')||tool==='watch'||tool==='step_frames'||tool==='ui_check'||tool==='take_screenshot'&&params.count)bridge.timeout=660000;
+  if(tool.startsWith('workbench.')||tool==='watch'||tool==='step_frames'||tool==='ui_check'||tool==='camera_shots'||tool==='take_screenshot'&&params.count)bridge.timeout=660000;
   try{return bridge.invokeTool(tool,params);}finally{bridge.timeout=normal;}
 }
 // Input beside a measurement, which decides how long it goes on. The limit of
@@ -581,7 +606,7 @@ async function executeLive(name,args,exe,nested) {
     // Waiting calls wake in the order they came. There must be no other await
     // between this check and measure(), or a later call overtakes a measurement.
     while(!nested&&waits(row)){
-      const stops=row.key==='stop_scene';
+      const stops=['stop_scene','close_editor'].includes(row.key);
       if(stops&&!await answers())break;
       await patiently(stops?Promise.race([idle,sleep(1000)]):idle);
     }
@@ -624,7 +649,7 @@ async function executeLive(name,args,exe,nested) {
         });
       },nested);
     }
-    else if(name==='live_scenario') {
+    else if(name==='live_scenario_run') {
       if(!bridge?.isRuntimeConnected()) throw Error('Start live_run_scene first.');
       await measure(async()=>{ result=await scenario(args); },nested);
     }
@@ -640,7 +665,7 @@ async function executeLive(name,args,exe,nested) {
       }
       if(tool==='compare_screenshots') params.return_base64??=!!params.diff_output;
       if(['take_screenshot','compare_screenshots','render_scene_preview'].includes(tool))for(const field of ['save_to','diff_output']) if(params[field] && (!/^res:\/\/[^:\\]+\.png$/i.test(params[field]) || params[field].split('/').includes('..'))) throw Error('Expected res:// PNG destination');
-      if(['flicker','gpu_profile','performance'].includes(tool)){
+      if(['flicker_measure','gpu_profile','performance_measure'].includes(tool)){
         if('_samples' in args)throw Error('Use live_motion_analyze for mesh tracking');
         await measure(async()=>{ result=await bridge.invokeTool(tool,params); },nested);
       } else if(tool==='take_screenshot'&&params.count){
@@ -648,6 +673,17 @@ async function executeLive(name,args,exe,nested) {
       } else if(tool==='ui_check'){
         params.save_to='res://.godot/live-frames/'+randomUUID()+'.png';
         await measure(async()=>{ result=await dispatch(tool,params); },nested);
+      } else if(tool==='camera_shots'){
+        params.folder??='res://.godot/live-frames/'+randomUUID();
+        if(!/^res:\/\/[^:\\]+$/i.test(params.folder)||params.folder.split('/').includes('..'))throw Error('Expected a res:// folder');
+        if(!bridge.isRuntimeConnected())throw Error('Start live_run_scene first.');
+        await measure(async()=>{
+          // A snippet that does not compile would stop the game in the debugger.
+          for(const code of [args.setup,...args.views.map(v=>v.code)])await bridge.precheckEvalSnippet({code});
+          result=await dispatch(tool,params);
+        },nested);
+      } else if(tool==='close_editor'){
+        result=await closeEditor(row,args);
       } else if(tool==='script_profile'){
         if(!bridge.isRuntimeConnected())throw Error('Start live_run_scene first.');
         const {sequence,...options}=args;
@@ -686,7 +722,7 @@ async function executeLive(name,args,exe,nested) {
     if(image){ delete result.base64_png; delete result.diff_base64_png; }
     const content=[{type:'text',text:JSON.stringify(result??{})}];
     if(image) content.push({type:'image',mimeType:'image/png',data:image});
-    return {content,isError:result?.ok===false || (name==='live_scenario' && !result.passed)};
+    return {content,isError:result?.ok===false || (name==='live_scenario_run' && !result.passed)};
   } catch(e) {
     return {isError:true,content:[{type:'text',text:e.details?JSON.stringify(e.details):String(e.message??e)}]};
   }
