@@ -1,0 +1,121 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+import {allTools} from 'godot-mcp-bridge/dist/tools/index.js';
+import {catalog} from '../build/live.js';
+
+const read=f=>fs.readFileSync(f,'utf8').replaceAll('\r\n','\n');
+const bridge='node_modules/godot-mcp-bridge/';
+const addon=bridge+'bundled-addon/godot_mcp/';
+const executor=read(addon+'tool_executor.gd');
+const code=read('src/index.ts');
+const sources=new Map();
+function location(file,pattern){
+ const source=sources.get(file)??read(file);
+ sources.set(file,source);
+ const offset=source.search(pattern);
+ assert(offset>=0,file+' '+pattern);
+ return file+'#L'+source.slice(0,offset).split('\n').length;
+}
+function handler(key,provider){
+ if(provider==='lsp'||provider==='dap')return location(bridge+'dist/'+(provider==='lsp'?'lsp':'debug')+'-session.js',"['\"]"+key+"['\"]");
+ if(provider==='scan')return location(bridge+'dist/project-scan.js',key==='find_unused_resources'?'function findUnusedResources':'function projectStatistics');
+ if(provider==='runtime')return location(addon+'runtime/mcp_runtime.gd','"'+key+'"');
+ if(key==='save_scene')return location('vendor/pro/commands/scene_commands.gd','func _save_scene');
+ if(key==='batch_execute')return location(addon+'tool_executor.gd','func _batch_execute');
+ const entry=executor.match(new RegExp('"'+key+'": \\[_(\\w+), &"(\\w+)"'));
+ assert(entry,key);
+ const file=executor.match(new RegExp('_'+entry[1]+' = preload\\("res://addons/godot_mcp/([^"]+)"'))[1];
+ return location(addon+file,'func '+entry[2]+'\\(');
+}
+const client=new Client({name:'catalog-test',version:'1'},{capabilities:{}});
+const transport=new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env,GODOT_STUDIO_CATALOG:'base'},stderr:'pipe'});
+const call=async(name,args={})=>{
+ const result=await client.callTool({name,arguments:args});
+ assert(!result.isError,result.content[0].text);
+ return JSON.parse(result.content[0].text);
+};
+const list=async()=> (await client.listTools()).tools;
+await client.connect(transport);
+try{
+ const base=await list();
+ assert.equal(base.length,109);
+ assert.equal(base.filter(t=>t.name.startsWith('live_')).length,92);
+ const groups=(await call('studio_groups')).groups.map(g=>g.group);
+ for(const group of groups){
+   await call('studio_groups',{action:'enable',groups:[group]});
+   const names=new Set((await list()).map(t=>t.name));
+   for(const r of catalog.entries.values())if(r.group===group)assert(names.has(r.tool.name),r.key);
+   await call('studio_groups',{action:'disable',groups:[group]});
+   for(const t of await list())if(!['live_open','live_status','live_capabilities'].includes(t.name))assert.notEqual(catalog.entries.get(t.name)?.group,group);
+ }
+ await call('studio_groups',{action:'enable',groups:['all']});
+ const full=await list();
+ const published=new Map(full.map(t=>[t.name,t]));
+ assert.equal(published.size,full.length);
+ assert.equal(full.length,326);
+ const cached=new Client({name:'codex',version:'1'},{capabilities:{}});
+ await cached.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...process.env,GODOT_STUDIO_CATALOG:''},stderr:'pipe'}));
+ try{
+   assert.deepEqual((await cached.listTools()).tools,full);
+   await cached.callTool({name:'studio_groups',arguments:{action:'disable',groups:['debug']}});
+   assert((await cached.listTools()).tools.length<full.length);
+   await cached.callTool({name:'studio_groups',arguments:{action:'reset'}});
+   assert.deepEqual((await cached.listTools()).tools,full);
+ }finally{await cached.close()}
+ const rows=[];
+ for(const t of allTools){
+   const key=t.name;
+   const r=catalog.byKey.get(key);
+   assert(r&&published.has(r.tool.name),key);
+   assert.equal(typeof r.validate,'function');
+   assert.equal(r.tool.name,(await call('studio_find',{query:'live_'+key})).tools[0].name);
+   let target=handler(key,r.provider);
+   if(r.provider==='dual')target+=' + '+handler(key,'runtime');
+   if(['is_playing','remove_autoload','get_editor_performance'].includes(key))target=handler(r.key,'editor');
+   const status=r.key!==key?'merged':r.base?'existing':r.tool.name!=='live_'+key?'renamed':'added';
+   rows.push([key,r.tool.name,status,r.group,r.provider,target,Object.keys(t.inputSchema.properties??{}).join(', '),r.tool.description.split('. ')[0]]);
+ }
+ assert.equal(rows.length,231);
+ assert.equal(rows.filter(r=>r[2]!=='existing').length,199);
+ assert.equal(rows.filter(r=>r[2]==='merged').length,6);
+ const supplemental=[];
+ for(const t of full){
+   assert(t.description.length>0&&t.inputSchema.type==='object',t.name);
+   if(rows.some(r=>r[1]===t.name))continue;
+   const r=catalog.entries.get(t.name);
+   let impl;
+   if(!r){
+     if(t.name.startsWith('studio_'))impl=location('src/catalog.js',"'"+t.name+"'");
+     else{
+       const fn=code.match(new RegExp("name: '"+t.name+"',\\s+handler: this\\.(\\w+)"))?.[1];
+       assert(fn,t.name);
+       impl=location('src/index.ts',"async "+fn+"\\(");
+     }
+   }else if(r.provider==='workbench'){
+     const f=fs.readdirSync('vendor/pro/commands').find(f=>read('vendor/pro/commands/'+f).includes('"'+r.key+'": _'));
+     impl=location('vendor/pro/commands/'+f,'"'+r.key+'": _');
+   }else if(r.provider==='runtime')impl=location('src/scripts/watch.gd','func run');
+   else if(r.provider==='aggregate')impl=location('src/services.js',"case 'aggregate'");
+   else{
+     const label=r.key.replace(/^shader_/,'');
+     const source=['src/studio.js','src/shader_lab.js','src/lighting.js','src/live.js'].find(f=>read(f).includes("'"+r.key+"'")||read(f).includes("'"+t.name+"'")||read(f).includes("'"+label+"'"));
+     assert(source,t.name);
+     impl=location(source,"'("+r.key+'|'+t.name+'|'+label+")'");
+   }
+   supplemental.push([t.name,r?.group??(t.name.startsWith('studio_')?'catalog':'standalone'),impl,t.description.split('. ').slice(0,2).join('. ')]);
+ }
+ const render=(header,data)=>[header,header.map(()=>'---'),...data].map(fields=>'| '+fields.map(v=>v.replaceAll('|','\\|').replaceAll('\n',' ')).join(' | ')+' |').join('\n');
+ const report=['# Godot MCP Studio — реестр инструментов','',
+  'Проверка tools/list и маршрутов по установленному godot-mcp-bridge 1.3.0. Это статическая сверка обработчиков и тест публикации, а не прогон каждой игровой операции.',
+  '', 'В исходном списке 106 команд. В Bridge 231, из них 32 ранее подключены и 199 разобраны при расширении. Шесть объединены. С дополнительными операциями и управлением группами всего '+full.length+' уникальных имён. Codex получает полный список сразу, обычный стартовый набор содержит '+base.length+' команд.',
+  '', '## Bridge', '', 'existing — исходный адаптер, added — новая команда, renamed — уточнено имя, merged — форма вызова объединена. Для dual показаны оба обработчика. В столбце действия приведены описания канонических команд Studio. Для встроенных инструментов указаны точки объявления или диспетчеризации.',
+  '',render(['Bridge','Studio','Решение','Группа','Канал','Исходник','Параметры Bridge','Действие'],rows),
+  '','## Остальные операции','',render(['Studio','Группа','Исходник','Действие'],supplemental),''].join('\n');
+ if(process.argv.includes('--write'))fs.writeFileSync('CATALOG.md',report);
+ else assert.equal(read('CATALOG.md'),report,'Run npm run audit to refresh the catalog');
+ await call('studio_groups',{action:'reset'});
+ assert.deepEqual((await list()).map(t=>t.name),base.map(t=>t.name));
+ console.log({bridge:rows.length,groups:groups.length,base:base.length,full:full.length});
+}finally{await client.close()}

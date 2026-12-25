@@ -1,0 +1,53 @@
+
+var travel=0.
+func _ready():
+	if Engine.is_editor_hint():return
+	add_to_group('mcp_qa')
+	var nav=NavigationRegion3D.new()
+	var mesh=NavigationMesh.new()
+	mesh.vertices=PackedVector3Array([Vector3(-3,0,-2),Vector3(3,0,-2),Vector3(3,0,2),Vector3(-3,0,2)])
+	mesh.add_polygon(PackedInt32Array([0,1,2,3]))
+	nav.navigation_mesh=mesh
+	add_child(nav)
+	# A 1 m gap on a dedicated layer.
+	for x in [-1,1]:
+		var wall=StaticBody3D.new()
+		wall.collision_layer=8
+		var shape=CollisionShape3D.new()
+		shape.shape=BoxShape3D.new()
+		shape.shape.size=Vector3(1,2,.15)
+		wall.position=Vector3(x,1,0)
+		wall.add_child(shape)
+		add_child(wall)
+	var sk=Skeleton3D.new()
+	sk.name="Leg"
+	add_child(sk)
+	sk.add_bone("Heel")
+	var player=AnimationPlayer.new()
+	player.name="Motion"
+	add_child(player)
+	var lib=AnimationLibrary.new()
+	var clip=Animation.new()
+	clip.length=2.
+	var track=clip.add_track(Animation.TYPE_VALUE)
+	clip.track_set_path(track,"Amber:position")
+	clip.track_insert_key(track,0.,Vector3(.3,.87,.18))
+	clip.track_insert_key(track,2.,Vector3(1.,.87,.18))
+	lib.add_animation("step",clip)
+	player.add_animation_library("",lib)
+	player.play("step")
+	player.advance(.25)
+	player.pause()
+func _physics_process(dt):
+	if Engine.is_editor_hint():return
+	travel+=dt
+	$Leg.set_bone_pose_position(0,Vector3(.45*sin(travel*5.),0.,0.))
+func mcp_interact(_use):
+	return "inspect"
+func mcp_save():
+	return {"moves":moves,"pos":$Amber.position}
+func mcp_restore(state):
+	moves=state.moves
+	$Amber.position=state.pos
+	return true
+

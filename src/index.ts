@@ -8,6 +8,8 @@
  */
 
 import { fileURLToPath } from 'url';
+import { publication } from './catalog.js';
+import { catalog, callLive } from './live.js';
 import { join, dirname, basename, normalize } from 'path';
 import { existsSync, readdirSync, mkdirSync } from 'fs';
 import { spawn, execFile } from 'child_process';
@@ -17,14 +19,12 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   CallToolRequestSchema,
-  ErrorCode,
   ListToolsRequestSchema,
-  McpError,
 } from '@modelcontextprotocol/sdk/types.js';
 
 // Check if debug mode is enabled
 const DEBUG_MODE: boolean = process.env.DEBUG === 'true';
-const GODOT_DEBUG_MODE: boolean = true; // Always use GODOT DEBUG MODE
+const GODOT_DEBUG_MODE = process.env.GODOT_DEBUG_MODE === 'true';
 
 const execFileAsync = promisify(execFile);
 
@@ -139,11 +139,11 @@ class GodotServer {
     this.server = new Server(
       {
         name: 'godot-mcp',
-        version: '0.1.0',
+        version: '0.1.1',
       },
       {
         capabilities: {
-          tools: {},
+          tools: {listChanged:true},
         },
       }
     );
@@ -529,13 +529,10 @@ class GodotServer {
 
       return { stdout: stdout ?? '', stderr: stderr ?? '' };
     } catch (error: unknown) {
-      // If execFileAsync throws, it still contains stdout/stderr
+      // Never promote a failed Godot process to a successful operation.
       if (error instanceof Error && 'stdout' in error && 'stderr' in error) {
         const execError = error as Error & { stdout: string; stderr: string };
-        return {
-          stdout: execError.stdout ?? '',
-          stderr: execError.stderr ?? '',
-        };
+        throw new Error(execError.stderr || execError.stdout || execError.message);
       }
 
       throw error;
@@ -665,10 +662,10 @@ class GodotServer {
    */
   private setupToolHandlers() {
     // Define available tools
-    this.server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: [
+    const registry = publication(catalog, [
         {
           name: 'launch_editor',
+          handler: this.handleLaunchEditor.bind(this),
           description: 'Launch Godot editor for a specific project',
           inputSchema: {
             type: 'object',
@@ -683,6 +680,7 @@ class GodotServer {
         },
         {
           name: 'run_project',
+          handler: this.handleRunProject.bind(this),
           description: 'Run the Godot project and capture output',
           inputSchema: {
             type: 'object',
@@ -701,6 +699,7 @@ class GodotServer {
         },
         {
           name: 'get_debug_output',
+          handler: this.handleGetDebugOutput.bind(this),
           description: 'Get the current debug output and errors',
           inputSchema: {
             type: 'object',
@@ -710,6 +709,7 @@ class GodotServer {
         },
         {
           name: 'stop_project',
+          handler: this.handleStopProject.bind(this),
           description: 'Stop the currently running Godot project',
           inputSchema: {
             type: 'object',
@@ -719,6 +719,7 @@ class GodotServer {
         },
         {
           name: 'get_godot_version',
+          handler: this.handleGetGodotVersion.bind(this),
           description: 'Get the installed Godot version',
           inputSchema: {
             type: 'object',
@@ -728,6 +729,7 @@ class GodotServer {
         },
         {
           name: 'list_projects',
+          handler: this.handleListProjects.bind(this),
           description: 'List Godot projects in a directory',
           inputSchema: {
             type: 'object',
@@ -746,6 +748,7 @@ class GodotServer {
         },
         {
           name: 'get_project_info',
+          handler: this.handleGetProjectInfo.bind(this),
           description: 'Retrieve metadata about a Godot project',
           inputSchema: {
             type: 'object',
@@ -760,6 +763,7 @@ class GodotServer {
         },
         {
           name: 'create_scene',
+          handler: this.handleCreateScene.bind(this),
           description: 'Create a new Godot scene file',
           inputSchema: {
             type: 'object',
@@ -782,6 +786,7 @@ class GodotServer {
         },
         {
           name: 'add_node',
+          handler: this.handleAddNode.bind(this),
           description: 'Add a node to an existing scene',
           inputSchema: {
             type: 'object',
@@ -816,6 +821,7 @@ class GodotServer {
         },
         {
           name: 'load_sprite',
+          handler: this.handleLoadSprite.bind(this),
           description: 'Load a sprite into a Sprite2D node',
           inputSchema: {
             type: 'object',
@@ -842,6 +848,7 @@ class GodotServer {
         },
         {
           name: 'export_mesh_library',
+          handler: this.handleExportMeshLibrary.bind(this),
           description: 'Export a scene as a MeshLibrary resource',
           inputSchema: {
             type: 'object',
@@ -871,6 +878,7 @@ class GodotServer {
         },
         {
           name: 'save_scene',
+          handler: this.handleSaveScene.bind(this),
           description: 'Save changes to a scene file',
           inputSchema: {
             type: 'object',
@@ -893,6 +901,7 @@ class GodotServer {
         },
         {
           name: 'get_uid',
+          handler: this.handleGetUid.bind(this),
           description: 'Get the UID for a specific file in a Godot project (for Godot 4.4+)',
           inputSchema: {
             type: 'object',
@@ -911,6 +920,7 @@ class GodotServer {
         },
         {
           name: 'update_project_uids',
+          handler: this.handleUpdateProjectUids.bind(this),
           description: 'Update UID references in a Godot project by resaving resources (for Godot 4.4+)',
           inputSchema: {
             type: 'object',
@@ -923,46 +933,19 @@ class GodotServer {
             required: ['projectPath'],
           },
         },
-      ],
-    }));
+      ], () => this.server.sendToolListChanged());
+    this.server.oninitialized = () => registry.initialize(this.server.getClientVersion()?.name ?? '');
+    this.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools:registry.list() }));
 
     // Handle tool calls
     this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
       this.logDebug(`Handling tool request: ${request.params.name}`);
-      switch (request.params.name) {
-        case 'launch_editor':
-          return await this.handleLaunchEditor(request.params.arguments);
-        case 'run_project':
-          return await this.handleRunProject(request.params.arguments);
-        case 'get_debug_output':
-          return await this.handleGetDebugOutput();
-        case 'stop_project':
-          return await this.handleStopProject();
-        case 'get_godot_version':
-          return await this.handleGetGodotVersion();
-        case 'list_projects':
-          return await this.handleListProjects(request.params.arguments);
-        case 'get_project_info':
-          return await this.handleGetProjectInfo(request.params.arguments);
-        case 'create_scene':
-          return await this.handleCreateScene(request.params.arguments);
-        case 'add_node':
-          return await this.handleAddNode(request.params.arguments);
-        case 'load_sprite':
-          return await this.handleLoadSprite(request.params.arguments);
-        case 'export_mesh_library':
-          return await this.handleExportMeshLibrary(request.params.arguments);
-        case 'save_scene':
-          return await this.handleSaveScene(request.params.arguments);
-        case 'get_uid':
-          return await this.handleGetUid(request.params.arguments);
-        case 'update_project_uids':
-          return await this.handleUpdateProjectUids(request.params.arguments);
-        default:
-          throw new McpError(
-            ErrorCode.MethodNotFound,
-            `Unknown tool: ${request.params.name}`
-          );
+      try {
+        const value = await registry.route(request.params.name, request.params.arguments ?? {},
+          (name:string, args:Record<string,unknown>)=>callLive(name,args,this.godotPath));
+        return value.content ? value : {content:[{type:'text',text:JSON.stringify(value)}]};
+      } catch(e) {
+        return {isError:true,content:[{type:'text',text:String(e)}]};
       }
     });
   }

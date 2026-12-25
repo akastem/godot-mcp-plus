@@ -1,0 +1,76 @@
+extends RefCounted
+
+var events := []
+var overflow := false
+var frame := 0
+
+func note(a=null,b=null,c=null,d=null,e=null,f=null,g=null,h=null,i=null,j=null):
+	var data := [a,b,c,d,e,f,g,h,i,j]
+	for n in range(8,-1,-1):
+		if data[n] is Dictionary and data[n].has("_watch"):
+			if events.size() < 512:
+				events.append({"frame":frame,"source":data[n]._watch,"args":data.slice(0,n)})
+			else:
+				overflow = true
+			return
+
+func run(runtime: Node, args: Dictionary) -> Dictionary:
+	var target: Node = runtime._resolve_runtime_node(args.node_path)
+	if not target:
+		return {"error":"Unknown runtime node"}
+	var until: Dictionary = args.get("until",{})
+	if args.has("until") and not (until.has("signal") != until.has("property") and (until.has("signal") or until.has("equals"))):
+		return {"error":"Expected until {signal} or {property,equals}"}
+	var inputs := {}
+	for item in args.get("sequence",[]):
+		var at := int(item.at_frame)
+		if at >= int(args.frames) or not runtime._build_input_event(item.event):
+			return {"error":"Invalid input or frame outside watch window"}
+		if not inputs.has(at):
+			inputs[at] = []
+		inputs[at].append(item)
+	var connections := {}
+	if until.has("signal") and not until.signal in args.get("signals",[]):
+		return {"error":"Add the expected signal to signals"}
+	if until.has("property") and not until.property in args.get("properties",[]):
+		return {"error":"Add the expected property to properties"}
+	for sig: String in args.get("signals",[]):
+		var info := target.get_signal_list().filter(func(s):return s.name == sig)
+		if info.is_empty() or info[0].args.size() > 8 or connections.has(sig):
+			return {"error":"Unknown, repeated or unsupported signal: "+sig}
+		connections[sig] = note.bind({"_watch":sig})
+	for sig in connections:
+		target.connect(sig,connections[sig])
+	var samples := []
+	var actions := []
+	var passed := until.is_empty()
+	var problem := ""
+	for k in range(int(args.frames)):
+		frame = k
+		if k == 0 and args.has("click"):
+			var click: Dictionary = runtime._click_control_runtime({"text":args.click,"exact":true})
+			if not click.ok:
+				problem = click.error
+				break
+			actions.append({"frame":k,"click":click.node_path})
+		for item in inputs.get(k,[]):
+			runtime._send_input(item)
+			actions.append(item)
+		await runtime.get_tree().process_frame
+		if not is_instance_valid(target):
+			return {"error":"Watched node was freed", "frame":frame}
+		var row := {}
+		for key: String in args.get("properties",[]):
+			row[key] = target.get_indexed(NodePath(key))
+		samples.append(row)
+		if until.has("signal") and events.any(func(e):return e.source == until.signal):
+			passed = true
+			break
+		if until.has("property") and row[until.property] == until.equals:
+			passed = true
+			break
+	for sig in connections:
+		target.disconnect(sig,connections[sig])
+	if not problem.is_empty():
+		return {"error":problem}
+	return {"passed":passed,"actions":actions,"signals":events,"samples":samples,"truncated":overflow}

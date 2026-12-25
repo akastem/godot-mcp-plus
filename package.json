@@ -24,24 +24,51 @@
     "godot-mcp": "./build/index.js"
   },
   "files": [
-    "build"
+    "build/index.js",
+    "build/live.js",
+    "build/catalog.js",
+    "build/addon.js",
+    "build/services.js",
+    "build/lighting.js",
+    "build/studio.js",
+    "build/shader_lab.js",
+    "build/scripts",
+    "build/BRIDGE-LICENSE.txt",
+    "STUDIO_V8.md",
+    "VERIFICATION.md",
+    "QA_V8.md",
+    "QA_V9.md",
+    "STUDIO.md",
+    "LIVE.md",
+    "LIGHTING.md",
+    "SHADER_LAB.md",
+    "CATALOG.md",
+    "vendor/pro"
   ],
   "scripts": {
     "build": "tsc && node scripts/build.js",
+    "audit": "npm run build && node tests/catalog.mjs --write",
+    "test": "npm run build && node tests/catalog.mjs",
+    "test:writes": "node tests/write_projects.mjs",
+    "test:leaks": "node tests/debug_cleanup.mjs 0 1 4 20",
+    "test:godot": "node tests/coverage.mjs",
     "inspector": "npx @modelcontextprotocol/inspector build/index.js",
     "prepare": "npm run build",
     "watch": "tsc --watch"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "0.6.0",
+    "ajv": "^8.20.0",
     "axios": "^1.7.9",
-    "fs-extra": "^11.2.0"
+    "fs-extra": "^11.2.0",
+    "godot-mcp-bridge": "1.3.0",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/node": "^20.11.24",
     "typescript": "^5.3.3"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=18.19"
   }
 }

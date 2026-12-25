@@ -1,4 +1,8 @@
-# Godot MCP
+# Godot MCP Studio
+
+[Русское руководство по Studio](STUDIO_V8.md) · [Проверка v9](QA_V9.md) · [Реестр команд](CATALOG.md) · [Live](LIVE.md) · [Лаборатории](STUDIO.md)
+
+This fork includes the original standalone commands below. Codex receives all 326 tools on connection. Other clients start with 109. Set `GODOT_STUDIO_CATALOG` to `all` or `base` to override this selection. Start a fresh stdio session and use `studio_groups` to discover the 24 groups. Use trusted, disposable projects for live tests.
 
 [![Github-sponsors](https://img.shields.io/badge/sponsor-30363D?style=for-the-badge&logo=GitHub-Sponsors&logoColor=#EA4AAA)](https://github.com/sponsors/Coding-Solo)
 
