@@ -32,25 +32,50 @@ cd godot-mcp-plus
 npm ci
 ```
 
-`npm ci` also builds the server. Then connect your client. In every example replace two paths with yours:
+`npm ci` also builds the server. It works the same way on Windows, macOS and Linux.
 
-- `C:/Tools/godot-mcp-plus/build/index.js`: the server you have just built
-- `C:/Godot/Godot_v4.8-stable_win64_console.exe`: the Godot executable. On Windows take the `_console` one. On macOS it is usually `/Applications/Godot.app/Contents/MacOS/Godot`
+### Find your Godot
 
-`node build/index.js setup` prints ready commands with your real paths if `GODOT_PATH` is set.
+The server needs the full path to the Godot executable in `GODOT_PATH`:
+
+| System | Usual path |
+|---|---|
+| Windows | `C:/Godot/Godot_v4.8-stable_win64_console.exe`, the file with `_console` in its name |
+| macOS | `/Applications/Godot.app/Contents/MacOS/Godot` |
+| Linux | `/home/you/Godot/Godot_v4.8-stable_linux.x86_64`, or the output of `which godot` if you installed a package |
+
+On Linux make a downloaded file executable first: `chmod +x <file>`.
+
+### Get ready-made settings
+
+`setup` prints the connection commands with your real paths, so you can copy them:
+
+```sh
+# macOS, Linux
+GODOT_PATH="/path/to/godot" node build/index.js setup
+```
+
+```powershell
+# Windows PowerShell
+$env:GODOT_PATH = "C:/path/to/godot_console.exe"; node build/index.js setup
+```
+
+Without `GODOT_PATH` it looks for Godot in `PATH` and in the usual folders.
 
 ## Connect your client
+
+Replace `/path/to/godot` and `/path/to/godot-mcp-plus` with your full paths. On Windows they start with a drive, for example `C:/Tools/godot-mcp-plus`. Write them with forward slashes, a single `\` breaks JSON and TOML.
 
 ### Claude Code
 
 ```sh
-claude mcp add godot -s user -e GODOT_PATH=C:/Godot/Godot_v4.8-stable_win64_console.exe -- node C:/Tools/godot-mcp-plus/build/index.js
+claude mcp add godot -s user -e "GODOT_PATH=/path/to/godot" -- node "/path/to/godot-mcp-plus/build/index.js"
 ```
 
 ### Codex
 
 ```sh
-codex mcp add godot --env GODOT_PATH=C:/Godot/Godot_v4.8-stable_win64_console.exe -- node C:/Tools/godot-mcp-plus/build/index.js
+codex mcp add godot --env "GODOT_PATH=/path/to/godot" -- node "/path/to/godot-mcp-plus/build/index.js"
 ```
 
 Or in `~/.codex/config.toml`:
@@ -58,8 +83,8 @@ Or in `~/.codex/config.toml`:
 ```toml
 [mcp_servers.godot]
 command = "node"
-args = ["C:/Tools/godot-mcp-plus/build/index.js"]
-env = { GODOT_PATH = "C:/Godot/Godot_v4.8-stable_win64_console.exe" }
+args = ["/path/to/godot-mcp-plus/build/index.js"]
+env = { GODOT_PATH = "/path/to/godot" }
 ```
 
 ### Cursor, Claude Desktop, Windsurf, Cline, Gemini CLI
@@ -71,8 +96,8 @@ They all read the same JSON:
   "mcpServers": {
     "godot": {
       "command": "node",
-      "args": ["C:/Tools/godot-mcp-plus/build/index.js"],
-      "env": { "GODOT_PATH": "C:/Godot/Godot_v4.8-stable_win64_console.exe" }
+      "args": ["/path/to/godot-mcp-plus/build/index.js"],
+      "env": { "GODOT_PATH": "/path/to/godot" }
     }
   }
 }
@@ -86,6 +111,8 @@ They all read the same JSON:
 | Cline | MCP Servers → Configure |
 | Gemini CLI | `~/.gemini/settings.json` |
 
+`~` is your home folder, on Windows `C:/Users/<you>`.
+
 ### VS Code
 
 Create `.vscode/mcp.json` in the project. The top key here is `servers`:
@@ -96,8 +123,8 @@ Create `.vscode/mcp.json` in the project. The top key here is `servers`:
     "godot": {
       "type": "stdio",
       "command": "node",
-      "args": ["C:/Tools/godot-mcp-plus/build/index.js"],
-      "env": { "GODOT_PATH": "C:/Godot/Godot_v4.8-stable_win64_console.exe" }
+      "args": ["/path/to/godot-mcp-plus/build/index.js"],
+      "env": { "GODOT_PATH": "/path/to/godot" }
     }
   }
 }
@@ -112,8 +139,8 @@ In `settings.json`:
   "context_servers": {
     "godot": {
       "command": "node",
-      "args": ["C:/Tools/godot-mcp-plus/build/index.js"],
-      "env": { "GODOT_PATH": "C:/Godot/Godot_v4.8-stable_win64_console.exe" }
+      "args": ["/path/to/godot-mcp-plus/build/index.js"],
+      "env": { "GODOT_PATH": "/path/to/godot" }
     }
   }
 }
@@ -122,23 +149,25 @@ In `settings.json`:
 ### OpenCode
 
 ```sh
-opencode mcp add godot --env GODOT_PATH=C:/Godot/Godot_v4.8-stable_win64_console.exe -- node C:/Tools/godot-mcp-plus/build/index.js
+opencode mcp add godot --env "GODOT_PATH=/path/to/godot" -- node "/path/to/godot-mcp-plus/build/index.js"
 ```
 
 Any other client that starts stdio servers works too: the command is `node <path>/build/index.js`.
+
+If a desktop client says that it cannot find `node`, put the full path to Node.js in `command`. `which node` prints it on macOS and Linux, `where.exe node` on Windows. This often happens on macOS when Node.js comes from a version manager.
 
 ## First run
 
 Close the project in Godot and ask the assistant:
 
-> Open my project C:/Games/MyGame in Godot, install the addon, run the main scene and show me a screenshot.
+> Open my project /path/to/my-game in Godot, install the addon, run the main scene and show me a screenshot.
 
 It calls `live_open` with `install: true`. This copies the addon to `addons/godot_mcp`, enables it in `project.godot` and keeps a backup of that file in `.godot`. Later sessions just open the project, or join the editor if it is already open.
 
 If something does not work, check the setup:
 
 ```sh
-node build/index.js doctor C:/Games/MyGame
+node build/index.js doctor "/path/to/my-game"
 ```
 
 It checks Godot, the addon, the open editor and .NET, and says what to fix.

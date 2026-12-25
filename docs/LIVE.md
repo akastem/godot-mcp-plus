@@ -7,7 +7,7 @@ The `live_` commands work through an addon in the project. It is [godot-mcp-brid
 **The project is closed.** Call `live_open`, the first time with `install:true`:
 
 ```json
-{"projectPath":"C:/Games/MyProject","scene":"res://main.tscn","install":true}
+{"projectPath":"/path/to/my-game","scene":"res://main.tscn","install":true}
 ```
 
 This copies `addons/godot_mcp`, enables it in `project.godot` and adds the `MCPRuntime` autoload. The original `project.godot` is saved as `.godot/live-backup-*.txt`. If another addon already uses the folder, nothing is changed. `.godot` is a cache, so keep the project in version control as well.
