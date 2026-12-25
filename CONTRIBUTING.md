@@ -40,7 +40,7 @@ build/               Compiled output, generated
 
 ### Test suites
 
-`npm test` runs in CI. The other suites need `GODOT_PATH`, open a real editor and write only to `build/qa`:
+`npm test` runs in CI on Windows, Linux and macOS, `tests/offline.mjs` on Linux with a real Godot. All suites below need `GODOT_PATH` and write only to `build/qa`. Most of them open a real editor:
 
 | Command | Checks |
 |---|---|

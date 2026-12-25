@@ -16,7 +16,9 @@ const save=(name,s)=>fs.writeFileSync(join(projectPath,name),s),read=name=>fs.re
 const uid={enemy:'uid://cq4gcsinvjel4',level:'uid://b1vjuv3p14jh8'};
 const enemy=`[gd_scene format=3 uid="${uid.enemy}"]\n\n[node name="Enemy" type="Node2D"]\nposition = Vector2(5, 6)\n\n[node name="Body" type="Sprite2D" parent="."]\nscale = Vector2(3, 3)\n`;
 const link=`[ext_resource type="PackedScene" uid="${uid.enemy}" path="res://enemy.tscn" id="1"]\n\n`;
-save('project.godot','config_version=5\n\n[application]\n\nconfig/name="Offline Test"\nrun/main_scene="res://ends.tscn"\n');
+save('project.godot','config_version=5\n\n[application]\n\nconfig/name="Offline Test"\nrun/main_scene="res://ends.tscn"\n\n[display]\n\n'+
+  // The game needs no window, and a CI machine has no screen.
+  ['windows','linuxbsd','macos'].map(os=>'display_server/driver.'+os+'="headless"\n').join(''));
 save('enemy.tscn',enemy);
 save('level.tscn',`[gd_scene format=3 uid="${uid.level}"]\n\n${link}[node name="Level" type="Node2D"]\n\n[node name="E1" parent="." instance=ExtResource("1")]\n\n[node name="Body" parent="E1" index="0"]\nrotation = 1.5\n\n[editable path="E1"]\n`);
 save('boss.tscn',`[gd_scene format=3]\n\n${link}[node name="Boss" instance=ExtResource("1")]\n`);

@@ -1,4 +1,5 @@
-# Fast checks without Godot. Suites that need the editor run locally, see CONTRIBUTING.md.
+# Fast checks on three systems, and the standalone commands with a real Godot on Linux.
+# Suites that need the editor run locally, see CONTRIBUTING.md.
 name: test
 on:
   push:
@@ -23,3 +24,26 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
+  godot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GODOT: Godot_v4.8-stable_linux.x86_64
+      GODOT_URL: https://github.com/godotengine/godot/releases/download/4.8-stable
+      GODOT_SHA256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Download Godot
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o godot.zip "$GODOT_URL/$GODOT.zip"
+          echo "$GODOT_SHA256  godot.zip" | sha256sum -c -
+          unzip -q godot.zip
+          echo "GODOT_PATH=$PWD/$GODOT" >> "$GITHUB_ENV"
+      - run: node tests/offline.mjs
