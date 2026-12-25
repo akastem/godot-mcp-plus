@@ -1,8 +1,8 @@
 // Runs a gdUnit4 suite in its own headless Godot and reads the JUnit report.
 import fs from 'node:fs';
 import {join} from 'node:path';
-import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {headless} from './headless.js';
 
 const tool='addons/gdUnit4/bin/GdUnitCmdTool.gd';
 export const hasGdUnit=root=>fs.existsSync(join(root,tool));
@@ -27,27 +27,19 @@ export function explainMissing(log,exit_code){
   if(exit_code===0)return {error:'gdUnit4 found no tests in this folder.'};
   return {error:'gdUnit4 wrote no report. See log.'};
 }
-export function runGdUnit(root,exe,test_dir='res://test',timeout=600000){
+export function runGdUnit(root,exe,test_dir='res://test',{seen,...options}={}){
   if(!exe)throw Error('Set GODOT_PATH to run gdUnit4');
   if(!/^res:\/\/[^:\\]*$/.test(test_dir)||test_dir.split('/').includes('..')||!fs.existsSync(join(root,test_dir.slice(6))))throw Error('Test path not found: '+test_dir);
+  return run(root,exe,test_dir,seen,options);
+}
+async function run(root,exe,test_dir,seen,options){
   const report='.godot/mcp-gdunit/'+randomUUID();
   fs.mkdirSync(join(root,report),{recursive:true});
-  return new Promise((ok,fail)=>{
-    let log='';
-    const child=spawn(exe,['--headless','--path',root,'-s','res://'+tool,'--ignoreHeadlessMode','-c','-a',test_dir,'-rd','res://'+report,'-rc','1'],
-      {stdio:['ignore','pipe','pipe'],windowsHide:true,timeout});
-    const keep=data=>{log=(log+data).slice(-200000);};
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data',keep);
-    child.stderr.on('data',keep);
-    child.once('error',fail);
-    child.once('close',(exit_code,signal)=>{try{
-      const files=fs.readdirSync(join(root,report),{recursive:true}).filter(f=>/results\.xml$/.test(f));
-      const clean=log.replace(/\x1b\[[\d;]*[A-Za-z]/g,''),tail=clean.slice(-3000);
-      if(!files.length)return ok({ok:false,framework:'gdunit4',...(signal?{error:'Timed out after '+timeout/1000+' s'}:explainMissing(clean,exit_code)),exit_code,log:tail});
-      const result=parseReport(fs.readFileSync(join(root,report,files.at(-1)),'utf8'));
-      ok({ok:true,framework:'gdunit4',test_dir,...result,all_passed:result.total>0&&!result.failed&&exit_code!==null&&exit_code<100||exit_code===101&&!result.failed,exit_code,...(exit_code===101?{warning:'gdUnit4 reports warnings, usually orphan nodes. See log.'}:{}),report:'res://'+report+'/'+files.at(-1).replaceAll('\\','/'),log:tail});
-    }catch(e){fail(e);}});
-  });
+  let tests=0;
+  const {log,exit_code,timed_out}=await headless(exe,['--headless','--path',root,'-s','res://'+tool,'--ignoreHeadlessMode','-c','-a',test_dir,'-rd','res://'+report,'-rc','1'],
+    {...options,line:l=>{const m=l.match(/> (\S+).* (?:PASSED|FAILED|SKIPPED|ERROR)\b/);if(m)seen?.(++tests,m[1]);}});
+  const files=fs.readdirSync(join(root,report),{recursive:true}).filter(f=>/results\.xml$/.test(f)),tail=log.slice(-3000);
+  if(!files.length)return {ok:false,framework:'gdunit4',...(timed_out?{error:'Timed out'}:explainMissing(log,exit_code)),exit_code,log:tail};
+  const result=parseReport(fs.readFileSync(join(root,report,files.at(-1)),'utf8'));
+  return {ok:true,framework:'gdunit4',test_dir,...result,all_passed:result.total>0&&!result.failed&&exit_code!==null&&exit_code<100||exit_code===101&&!result.failed,exit_code,...(exit_code===101?{warning:'gdUnit4 reports warnings, usually orphan nodes. See log.'}:{}),report:'res://'+report+'/'+files.at(-1).replaceAll('\\','/'),log:tail};
 }

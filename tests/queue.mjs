@@ -43,6 +43,21 @@ try{
     call('take_screenshot',{return_base64:false}).then(r=>(order.push('shot'),r))]);
   assert(profile&&tree&&shot);
   assert.equal(order[0],'profile');
+  // Requests in one packet: none overtakes a measurement, neither the running one nor one that waits.
+  const measurement=['live_gpu_profile',{frames:20,warmup:5}];
+  const transport=client.transport,receive=transport.onmessage,answers=[];
+  await new Promise(done=>{
+    transport.onmessage=(m,extra)=>{
+      if(!String(m.id).startsWith('packet'))return receive(m,extra);
+      answers.push(m);
+      if(answers.length===4)done();
+    };
+    transport._process.stdin.write([measurement,measurement,['live_serialize_runtime_tree',{}],measurement].map(([name,args],i)=>
+      JSON.stringify({jsonrpc:'2.0',id:'packet'+i,method:'tools/call',params:{name:'catalog_call',arguments:{name,args}}})+'\n').join(''));
+  });
+  transport.onmessage=receive;
+  assert(answers.every(m=>m.result&&!m.result.isError),JSON.stringify(answers).slice(0,400));
+  assert.deepEqual(answers.map(m=>m.id),['packet0','packet1','packet2','packet3']);
   const batch=await call('batch',{steps:[{tool:'read_scene',args:{scene_path:scene}},{tool:'get_errors'},{tool:'serialize_runtime_tree'},{tool:'gpu_profile',args:{frames:20,warmup:5}}]});
   assert.equal(batch.passed,true);
   assert.equal(batch.restored,true);

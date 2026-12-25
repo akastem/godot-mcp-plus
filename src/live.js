@@ -4,6 +4,8 @@ import { createCatalog,watchFields,batches } from './catalog.js';
 import { setting } from './version.js';
 import { editorServices } from './services.js';
 import { installWorkbench } from './addon.js';
+import { shipped } from './shipped.js';
+import { Call, calls, cancelled, patiently } from './progress.js';
 import { GodotBridge, RUNTIME_ONLY_TOOLS } from 'godot-mcp-bridge/dist/godot-bridge.js';
 import { allTools } from 'godot-mcp-bridge/dist/tools/index.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -60,12 +62,12 @@ export const liveTools = [
 ];
 export const catalog=createCatalog(liveTools);
 const fxNames=runtimeFX.map(t=>t.name.slice(5));
-for(const name of ['camera','performance','intersections','shader_lab','studio','watch',...fxNames]) RUNTIME_ONLY_TOOLS.add(name);
+for(const name of ['camera','performance','intersections','shader_lab','studio','watch','ui_check',...fxNames]) RUNTIME_ONLY_TOOLS.add(name);
 
 const addonPath = 'res://addons/godot_mcp/';
 const plugin = addonPath+'plugin.cfg';
 const autoload = '*'+addonPath+'runtime/mcp_runtime.gd';
-const marker = 'live-probe-1.3.0-v11';
+const marker = 'live-probe-1.3.0-v13';
 // On Windows a scanner may hold freshly copied files for a moment.
 export function move(from,to){
   for(let left=40;;left--){
@@ -209,61 +211,32 @@ function enable(text,section,key,transform) {
   return lines.join(nl);
 }
 
-// Upgrade only managed files with known hashes. Preserve all unrelated files.
-function migrate(dir,backup,version) {
-  // Commits v8 to v10 changed files without a new version, hence the lists.
-  if(['live-probe-1.3.0-v8','live-probe-1.3.0-v9','live-probe-1.3.0-v10'].includes(version)){
-    if(fs.lstatSync(join(dir,'pro')).isSymbolicLink())throw Error('Invalid managed directory');
-    const hashes={'pro/watch.gd':'77b7d5e2f387b86d8d23562fe53ed8679510ebd6a94526146a1f418a0c4b5657',
-      'runtime/mcp_runtime.gd':['81a34db8ff176462e1da4b281ed953caaeb8f3af903b47cc497f4288d0f3ab52','dfedc9850640b72ce656cef01cf6f0738331f6ff3ec68ecfe2d627e8d44af96a'],
-      'pro/workbench.gd':['4b8bd55cfb299dab5a2557cb7e0454f7db08f1c6bf6cdb2f7f916435e5e3674d','af4482a5eece782c02e1babd3a1c276d583e223286eb8b6636c7d448108bf6e0',
-        '7fe8ee8a4639223bb2e2ac47324af716fb586beb5c92e64131fcfbcb2d489ef9','a3a01f28c0738d432842dbc1797b1c9e23f5b776c26d70b36a0c058aa46b15f1',
-        '28606a35dc6a741dad8b3b0929215f7f17759b5c1690b9fc89596235e2de31d3']};
-    if(!version.endsWith('v10'))hashes['plugin.gd']='eaa52d5fc6f19e3ca200e6250d8ab34d19c0ede982128c93adb858761b33610a';
-    const added=['attach.gd','runtime/step.gd'].filter(rel=>!fs.lstatSync(join(dir,rel),{throwIfNoEntry:false}));
-    return replaceManaged(dir,backup,added,hashes);
-  }
-  const v7=version==='live-probe-1.3.0-v7';
-  const v2=version==='live-probe-1.3.0-v2';
-  const v3=version==='live-probe-1.3.0-v3';
-  const currentRuntime='bf97375dca3a576b148f5393d32672f902fc3dabda757f9ab33bf0bbf3ac60e2';
-  const v4=version==='live-probe-1.3.0-v4';
-  const v5=version==='live-probe-1.3.0-v5';
-  const v6=version==='live-probe-1.3.0-v6';
-  const hashes=v7 ? {} : v6 ? {
-    'runtime/studio.gd':'6e9f201b044a5b06f44ca17b044684eb755e70309c51a25c649e1ce9fa5160a9'
-  } : v5 ? {
-    'runtime/mcp_runtime.gd':'348615569424d5e7791d62dd8cfa0a3ed4154519524d64c0c4192b0c3c343fdc',
-    'runtime/flicker.gd':'45e789a56541accdc1b79166ee1f312e3cc164260bf5834689bda2bf2352597f'
-  } : v4 ? {
-    'runtime/mcp_runtime.gd':currentRuntime,
-    'runtime/flicker.gd':'16431fd8ccf19d9c5cd773d8e705ccd39167057b336dcf2b0bda1dffa3ee7aed'
-  } : v3 ? {
-    'runtime/mcp_runtime.gd':currentRuntime,
-    'runtime/flicker.gd':'7bbd9b1a73bc0929a269f341fb1ea34403ad6580b39d279af52787837f8847d9'
-  } : v2 ? {
-    'runtime/lighting.gd':'fc994ec603f33710daa54c07dd3f50397d7c51763353b7e7535aac703e755b25',
-    'runtime/mcp_runtime.gd':'6ba85bcaf6a76ea5d3cee6c89ebf5aa78b0d0eac6f4eb31bcdb6fe690507cb46'
-  } : {
-    'plugin.gd':'7da53a5aea32584a9d3f492fdf0ac43970f7fb11834221687d81fbeb8334e422',
-    'runtime/mcp_runtime.gd':'7c0beeface2a72e882f4c662a9b8e975aa2fcac2bda64e675d57621b6f918da4'
-  };
-  const added=v7||v3||v4||v5||v6 ? [] : v2 ? ['runtime/flicker.gd'] : ['runtime/lighting.gd','runtime/flicker.gd'];
-  if(!v5&&!v6&&!v7)added.push('runtime/shader_lab.gd');
-  if(!v6&&!v7)added.push('runtime/studio.gd','runtime/studio_play.gd');
-  if(v6||v7)hashes['runtime/studio_play.gd']='596870933b37ecce395fb839e158398a5ab2372014af5c0a58051d2ef0341791';
-  added.push('pro','attach.gd','runtime/step.gd');
-  hashes['tools/project_tools.gd']='7be900a287cc4b6eae869cb3ca55f303b40c1071e280431098f9639aef2eb2be';
-  hashes['tools/scene_tool_base.gd']='055732deee28a1cc7b8673dee16d924c3f7b152e68f8150036f2b5b9aa75f394';
-  hashes['tools/script_tools.gd']='32469d93b6bc11753b730b4cc57b68302f48ce31a01e8b3736fafe6984cd7488';
-  hashes['tools/analysis_tools.gd']='d634f79d13acb225b65a56b12a5a9b7b6ab4b09357f0da05e37ef6d20a464b2f';
-  hashes['tools/scene_tools.gd']='9babb02f8f92a85c51880d1fd3844f2ba6fd45ac6c41050754b7bf073153bead';
-  hashes['tools/navigation_tools.gd']='a64a4201a430a86acd2855a6e6cc512bb7f500da62ff2e66da3ad0a8e9770148';
-  hashes['tool_executor.gd']='f906a14c12dfbd7be1988d95fb41d3bf779adcb85124f4e23343dde3d9827f8a';
-  hashes['plugin.gd']??='a0963a5fba6623bcba2f70778dbf30af1c0758693c409c3c88f51c0da0aae5c7';
-  hashes['runtime/mcp_runtime.gd']??='07232caa9d2c1b55c04e22fc762f8ca9b950d7f9d69beee8416ae5e86db8bdab';
-  if(fs.lstatSync(join(dir,'tools')).isSymbolicLink()||fs.lstatSync(join(dir,'runtime')).isSymbolicLink() || added.some(rel=>fs.lstatSync(join(dir,rel),{throwIfNoEntry:false}))) throw Error('Cannot safely upgrade runtime.');
-  return replaceManaged(dir,backup,added,hashes);
+// The reverse of enable(): drop one setting, and its section if nothing is left.
+function drop(text,section,key,transform) {
+  const nl=text.includes('\r\n')?'\r\n':'\n',lines=text.split(/\r?\n/);
+  const start=lines.findIndex(l=>l.trim()==='['+section+']');
+  if(start<0)return text;
+  let end=lines.findIndex((l,i)=>i>start&&l.trim().startsWith('['));
+  if(end<0)end=lines.length;
+  const at=lines.findIndex((l,i)=>i>start&&i<end&&new RegExp('^\\s*'+key+'\\s*=').test(l));
+  if(at<0)return text;
+  const old=lines[at].slice(lines[at].indexOf('=')+1).trim(),value=transform(old);
+  if(value===old)return text;
+  if(value)lines[at]=key+'='+value;
+  else if(lines.slice(start+1,end).every((l,i)=>i+start+1===at||!l.trim()))lines.splice(start,end-start);
+  else lines.splice(at,1);
+  return lines.join(nl);
+}
+// An autoload of the same name that points elsewhere is not ours.
+function disable(text,dir) {
+  const id=join(dir,'runtime/mcp_runtime.gd.uid');
+  const ours=[autoload,...(fs.existsSync(id)?['*'+fs.readFileSync(id,'utf8').trim()]:[])].flatMap(v=>[v,v.slice(1)]).map(v=>JSON.stringify(v));
+  text=drop(text,'autoload','MCPRuntime',v=>ours.includes(v)?'':v);
+  return drop(text,'editor_plugins','enabled',v=>{
+    if(!v.includes(JSON.stringify(plugin))||!/^PackedStringArray\(.*\)$/.test(v))return v;
+    const rest=v.match(/"(?:[^"\\]|\\.)*"/g).filter(p=>p!==JSON.stringify(plugin));
+    return rest.length?'PackedStringArray('+rest.join(', ')+')':'';
+  });
 }
 
 // Git may check the addon out with CRLF, that is not an edit.
@@ -271,22 +244,30 @@ export function unchanged(file,known){
   const raw=fs.readFileSync(file),sum=data=>createHash('sha256').update(data).digest('hex');
   return [known].flat().some(hash=>hash===sum(raw)||hash===sum(raw.toString('utf8').replaceAll('\r\n','\n')));
 }
-function replaceManaged(dir,backup,added,hashes){
-  for(const [rel,known] of Object.entries(hashes)){
-    const file=join(dir,rel);
-    if(fs.lstatSync(file).isSymbolicLink()||!unchanged(file,known))
-      throw Error('Locally modified file, upgrade cancelled: '+rel);
-  }
+// Replaces only files that an earlier version has shipped, see shipped.js. All
+// other files in the folder stay.
+function migrate(dir,backup) {
   const staged=backup+'.new',original=backup+'.original';
   prepare(staged);
-  fs.mkdirSync(join(original,'pro'),{recursive:true});
-  fs.mkdirSync(join(original,'tools'),{recursive:true});
-  fs.mkdirSync(join(original,'runtime'),{recursive:true});
+  const list=[];
+  for(const entry of fs.readdirSync(staged,{recursive:true})){
+    const rel=entry.replaceAll('\\','/'),file=join(dir,rel);
+    const old=fs.lstatSync(file,{throwIfNoEntry:false});
+    if(old?.isSymbolicLink())throw Error('Refusing symlink '+file);
+    if(fs.statSync(join(staged,rel)).isDirectory()||rel==='.live-version')continue;
+    if(old&&unchanged(file,createHash('sha256').update(fs.readFileSync(join(staged,rel))).digest('hex')))continue;
+    if(old&&!unchanged(file,shipped[rel]??[]))throw Error('Locally modified file, upgrade cancelled: '+rel);
+    list.push([rel,!!old]);
+  }
+  // The version comes last: an interrupted upgrade starts again.
+  list.push(['.live-version',true]);
   const done=[];
   try {
-    for(const rel of [...added,...Object.keys(hashes),'.live-version']){
+    for(const [rel,old] of list){
       const current=join(dir,rel),prev=join(original,rel);
-      if(!added.includes(rel)) move(current,prev);
+      fs.mkdirSync(dirname(prev),{recursive:true});
+      fs.mkdirSync(dirname(current),{recursive:true});
+      if(old) move(current,prev);
       done.push(rel);
       move(join(staged,rel),current);
     }
@@ -300,13 +281,13 @@ function replaceManaged(dir,backup,added,hashes){
   }
 }
 
-const older=[1,2,3,4,5,6,7,8,9,10].map(v=>'live-probe-1.3.0-v'+v);
+const older=[1,2,3,4,5,6,7,8,9,10,11,12].map(v=>'live-probe-1.3.0-v'+v);
 export function addonState(root){
   const dir=join(root,'addons/godot_mcp'),file=join(dir,'.live-version');
   const version=fs.existsSync(file)?fs.readFileSync(file,'utf8'):'';
   const state=!fs.existsSync(dir)?'missing':version===marker?'current':older.includes(version)?'outdated':'foreign';
   const config=fs.readFileSync(join(root,'project.godot'),'utf8');
-  return {state,version,enabled:/^enabled\s*=.*addons\/godot_mcp\/plugin\.cfg/m.test(config)};
+  return {state,version,enabled:/^enabled\s*=.*addons\/godot_mcp\/plugin\.cfg/m.test(config),traces:disable(config,dir)!==config};
 }
 // The addon notes the process of every editor it runs in.
 export function openEditor(root){
@@ -340,7 +321,7 @@ export function ensureAddon(root,install) {
   const id=randomUUID(), backup=join(root,'.godot','live-backup-'+id+'.txt'), tmp=config+'.'+id+'.tmp';
   fs.mkdirSync(dirname(backup),{recursive:true});
   fs.writeFileSync(backup,old,{flag:'wx'});
-  if(upgrade) migrate(dir,backup,version);
+  if(upgrade) migrate(dir,backup);
   if(!exists) {
     fs.mkdirSync(addons,{recursive:true});
     place(addons,id);
@@ -349,6 +330,35 @@ export function ensureAddon(root,install) {
   fs.writeFileSync(tmp,next,{flag:'wx'});
   move(tmp,config);
   return backup;
+}
+
+// Leaves the project as it was before the installation. The folder is moved,
+// not deleted, because it may hold edits of the user.
+export function removeAddon(root) {
+  const config=join(root,'project.godot'),addons=join(root,'addons'),dir=join(addons,'godot_mcp');
+  if(openEditor(root))throw Error('Close the editor of this project first');
+  for(const p of [config,addons,dir,join(root,'.godot')])if(fs.lstatSync(p,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('Refusing symlink '+p);
+  const {state}=addonState(root);
+  if(state==='foreign')throw Error('addons/godot_mcp belongs to another server. Nothing was changed.');
+  const old=fs.readFileSync(config,'utf8'),next=disable(old,dir);
+  if(/^enabled\s*=.*addons\/godot_mcp\/plugin\.cfg/m.test(next))throw Error('Unsupported editor_plugins format');
+  if(state==='missing'&&next===old)return;
+  const id=randomUUID(),backup=join(root,'.godot','live-backup-'+id+'.txt'),tmp=config+'.'+id+'.tmp';
+  const moved=state==='missing'?undefined:join(root,'.godot','live-removed-'+id);
+  fs.mkdirSync(dirname(backup),{recursive:true});
+  fs.writeFileSync(backup,old,{flag:'wx'});
+  if(moved)move(dir,moved);
+  try{
+    fs.writeFileSync(tmp,next,{flag:'wx'});
+    move(tmp,config);
+  }catch(e){
+    fs.rmSync(tmp,{force:true});
+    if(moved)move(moved,dir);
+    throw e;
+  }
+  // Fails on purpose if other addons are left.
+  if(moved)try{fs.rmdirSync(addons);}catch{}
+  return {backup,moved};
 }
 
 // A process that a signal ended has no exit code.
@@ -364,6 +374,27 @@ async function startBridge(){
     const close=ws.close.bind(ws);
     ws.close=(code,reason)=>close(code,reason&&Buffer.from(reason).subarray(0,120).toString());
   });
+}
+// Ties each request to the call it belongs to.
+function follow(bridge){
+  const waiting=bridge.pendingRequests,add=waiting.set.bind(waiting),handle=bridge.handleMessage.bind(bridge);
+  waiting.set=(id,row)=>{
+    row.call=calls.getStore();
+    // Cancelled while the snippet was still being checked.
+    if(row.call?.signal?.aborted)setImmediate(()=>withdraw(row.call));
+    return add(id,row);
+  };
+  bridge.handleMessage=(message,role)=>{
+    if(message.type!=='progress')return handle(message,role);
+    const {done,total,what}=message;
+    if(Number.isFinite(done)&&typeof what==='string')waiting.get(message.id)?.call?.report(done,total,what);
+  };
+}
+// The addon restores what the command changed and then answers, so the queue
+// goes on only when the game is ready for the next command.
+function withdraw(call){
+  for(const [id,row] of bridge?.pendingRequests??[])
+    if(row.call===call)bridge.sendTo(bridge[row.target]?.ws,{type:'tool_cancel',id});
 }
 async function open(args,exe) {
   if(opening || alive(editor) || bridge?.isConnected()) throw Error('Live editor already open. Close it before switching projects.');
@@ -391,7 +422,8 @@ async function open(args,exe) {
   // Nested Bridge validation (game_eval/monitor_properties) must authenticate too.
   const send=bridge.invokeTool.bind(bridge);
   const sessionProof=proof;
-  bridge.invokeTool=(key,args)=>send(key,{...args,__proof:sessionProof});
+  bridge.invokeTool=(key,args)=>calls.getStore()?.signal?.aborted?Promise.reject(cancelled()):send(key,{...args,__proof:sessionProof});
+  follow(bridge);
   opening=true;
   try {
     if(pid)return await joinEditor(root,pid,secret,scene,exe);
@@ -430,7 +462,12 @@ async function joinEditor(root,pid,secret,scene,exe){
     bridge.stop();
     throw Error('The open editor (process '+pid+') did not answer. If it shows a dialog, close it. If it no longer runs, call live_open with attach=false.');
   }
-  services=await editorServices(await bridge.invokeTool('workbench._editor_ports',{}),exe);
+  try{services=await editorServices(await bridge.invokeTool('workbench._editor_ports',{}),exe);}
+  catch(e){
+    // Half open, neither the commands nor another live_open would work.
+    bridge.stop();
+    throw e;
+  }
   editor=undefined;
   attached=pid;
   if(scene)await bridge.invokeTool('open_in_godot',{path:scene});
@@ -472,8 +509,23 @@ async function scenario(args) {
 function dispatch(tool,params){
   // invokeTool captures its timeout synchronously for these long operations.
   const normal=bridge.timeout;
-  if(tool.startsWith('workbench.')||tool==='watch'||tool==='step_frames'||tool==='run_gut_tests')bridge.timeout=660000;
+  if(tool.startsWith('workbench.')||tool==='watch'||tool==='step_frames'||tool==='ui_check'||tool==='take_screenshot'&&params.count)bridge.timeout=660000;
   try{return bridge.invokeTool(tool,params);}finally{bridge.timeout=normal;}
+}
+// Input beside a measurement, which decides how long it goes on. The limit of
+// Bridge is shorter than a measurement may be.
+function play(sequence){
+  const {pendingRequests}=bridge,done=bridge.invokeTool('replay_input_sequence',{sequence,settle_frames:0});
+  // Without a connection there is no request.
+  const [id,row]=[...pendingRequests].findLast(([,r])=>r.toolName==='replay_input_sequence')??[];
+  clearTimeout(row?.timeout);
+  const input={done,cut:false,stop(){
+    if(!pendingRequests.has(id))return;
+    input.cut=true;
+    row.timeout=setTimeout(()=>{pendingRequests.delete(id);row.reject(Error('The game did not stop the input'));},5000);
+    bridge.sendTo(bridge.runtime?.ws,{type:'tool_cancel',id});
+  }};
+  return input;
 }
 // Measurements own the game while they run. Clients call read-only tools in
 // parallel, so later calls wait here instead of failing.
@@ -481,7 +533,7 @@ let scenarioRunning=0;
 let release,idle=Promise.resolve();
 async function measure(run,nested){
   if(nested)return run();
-  while(scenarioRunning)await idle;
+  while(scenarioRunning)await patiently(idle);
   scenarioRunning++;
   idle=new Promise(ok=>{release=ok;});
   const done=release;
@@ -497,13 +549,7 @@ async function answers(){
 }
 // The debugger has to work while a measurement waits for a stopped game.
 // Stopping the scene waits too, but only as long as the game still runs.
-async function turn({key,provider}){
-  if(key==='status'||provider==='dap'&&!['debug_launch','debug_attach'].includes(key))return;
-  while(scenarioRunning){
-    if(key==='stop_scene'&&!await answers())return;
-    await (key==='stop_scene'?Promise.race([idle,sleep(1000)]):idle);
-  }
-}
+const waits=({key,provider})=>scenarioRunning&&key!=='status'&&(provider!=='dap'||['debug_launch','debug_attach'].includes(key));
 function operations(key,list){
   const short=(name,args)=>{
     const row=catalog.entries.get(name)??catalog.entries.get('live_'+name)??catalog.byKey.get(String(name).replace(/^live_/,''));
@@ -513,7 +559,14 @@ function operations(key,list){
   const field=key==='batch_scene_edit'?'op':'tool';
   return list.map(o=>typeof o?.[field]==='string'?{...o,[field]:short(o[field],o.args??{})}:o);
 }
-export function callLive(name,args,exe) {return executeLive(name,args,exe,false);}
+export function callLive(name,args,exe,extra) {
+  const call=new Call(extra),stop=()=>withdraw(call);
+  call.signal?.addEventListener('abort',stop,{once:true});
+  return calls.run(call,()=>executeLive(name,args,exe,false)).finally(()=>{
+    call.end();
+    call.signal?.removeEventListener('abort',stop);
+  });
+}
 async function executeLive(name,args,exe,nested) {
   try {
     const row=typeof name==='string'&&(catalog.entries.get(name)??catalog.entries.get('live_'+name)??catalog.byKey.get(name.replace(/^live_/,'')));
@@ -525,7 +578,13 @@ async function executeLive(name,args,exe,nested) {
     name=row.tool.name;
     if(!row.validate(args))throw Error(name+' '+JSON.stringify(row.validate.errors));
     let result;
-    if(!nested)await turn(row);
+    // Waiting calls wake in the order they came. There must be no other await
+    // between this check and measure(), or a later call overtakes a measurement.
+    while(!nested&&waits(row)){
+      const stops=row.key==='stop_scene';
+      if(stops&&!await answers())break;
+      await patiently(stops?Promise.race([idle,sleep(1000)]):idle);
+    }
     if(batches.has(row.key)&&Array.isArray(args.operations))args={...args,operations:operations(row.key,args.operations)};
     if(name==='live_open') result=await open(args,exe);
     else if(name==='live_status') result={
@@ -547,7 +606,11 @@ async function executeLive(name,args,exe,nested) {
           },
           legacy:(tool,params)=>{
             if(Object.keys(params).some(k=>k.startsWith('_')))throw Error('Reserved review arguments');
-            if(tool==='take_screenshot')return bridge.invokeTool(tool,{save_to:'res://.godot/live-frames/'+randomUUID()+'.png',return_base64:false,__proof:proof});
+            if(tool==='take_screenshot'){
+              const {count,every,roi,sequence}=params;
+              if(sequence)throw Error('Input is not possible here, call live_take_screenshot directly');
+              return dispatch(tool,{...(count?{count,every:every??6,roi:roi??[]}:{}),save_to:'res://.godot/live-frames/'+randomUUID()+'.png',return_base64:false,__proof:proof});
+            }
             return bridge.invokeTool(tool,{...params,inline_heatmap:false,__proof:proof});
           }
         });
@@ -571,6 +634,7 @@ async function executeLive(name,args,exe,nested) {
       const params={...args,__proof:proof};
       if(tool==='run_scene') params.wait_for_runtime??=true;
       if(tool==='take_screenshot') {
+        if(!args.count&&(args.every||args.roi||args.sequence))throw Error('every, roi and sequence need count');
         params.save_to??='res://.godot/live-frames/'+randomUUID()+'.png';
         params.return_base64??=true;
       }
@@ -579,6 +643,22 @@ async function executeLive(name,args,exe,nested) {
       if(['flicker','gpu_profile','performance'].includes(tool)){
         if('_samples' in args)throw Error('Use live_motion_analyze for mesh tracking');
         await measure(async()=>{ result=await bridge.invokeTool(tool,params); },nested);
+      } else if(tool==='take_screenshot'&&params.count){
+        await measure(async()=>{ result=await dispatch(tool,params); },nested);
+      } else if(tool==='ui_check'){
+        params.save_to='res://.godot/live-frames/'+randomUUID()+'.png';
+        await measure(async()=>{ result=await dispatch(tool,params); },nested);
+      } else if(tool==='script_profile'){
+        if(!bridge.isRuntimeConnected())throw Error('Start live_run_scene first.');
+        const {sequence,...options}=args;
+        await measure(async()=>{
+          const input=sequence&&play(sequence);
+          const [profile,played]=await Promise.allSettled([dispatch('workbench.script_profile',options).finally(()=>input?.stop()),input?.done]);
+          if(profile.status==='rejected')throw profile.reason;
+          if(input?.cut)result={...profile.value,input_cut:'The input was longer than the measurement. The rest was not played, held keys were released.'};
+          else if(played.status==='rejected')throw played.reason;
+          else result={...profile.value,...(sequence?{events_played:played.value.events_played}:{})};
+        },nested);
       } else if(tool==='fx_compare'){
         await measure(async()=>{
           result=await bridge.invokeTool(tool,params);

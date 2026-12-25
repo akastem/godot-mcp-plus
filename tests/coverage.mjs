@@ -277,6 +277,12 @@ try{
    const mesh=await call('game_eval',{code:'var root = load("res://probe.glb").instantiate()\nvar size = root.get_aabb().size.x if root is MeshInstance3D else root.find_children("*", "MeshInstance3D", true, false)[0].get_aabb().size.x\nroot.free()\nreturn size'});
    assert.equal(mesh.result,3);
  });
+ await group('interface',async()=>{
+   const r=await call('ui_check',{sizes:['800x450','1280x720'],return_base64:false});
+   assert(r.checked>=1&&Array.isArray(r.issues));
+   assert((await call('script_profile',{seconds:1})).frames>0);
+   await call('cancel_job',{job_id:'nothing'},true);
+ });
  await call('stop_scene');await sleep(1000);
  await group('repro',async()=>{
    const name='regression';
@@ -299,7 +305,17 @@ try{
    await call('restart_editor',{save:true});
    await sleep(4200);
    for(let i=0;i<60;i++){
-     if((await call('status')).connected){await call('get_project_settings');return}
+     if((await call('status')).connected){
+       await call('get_project_settings');
+       // The editor answers before it has opened its scenes again.
+       for(let j=0;j<40;j++){
+         const r=await client.callTool({name:'catalog_call',arguments:{name:'live_editor_eval',args:{code:'return 1'}}});
+         if(!r.isError)return;
+         assert.match(r.content[0].text,/current scene changed|came to the front/);
+         await sleep(250);
+       }
+       throw Error('The editor did not settle');
+     }
      await sleep(1000);
    }
    throw Error('Editor did not reconnect');
@@ -307,6 +323,7 @@ try{
  await call('catalog_groups',{action:'reset'});
  assert.equal((await client.listTools()).tools.length,before.length);
  await call('catalog_call',{name:'get_project_statistics'});
+ assert.equal((await call('catalog_call',{name:'live_editor_eval',args:{code:'return 1'}})).return_value,'1');
 }finally{
  fs.writeFileSync(file('.godot/finish-test'),'quit');
  await sleep(1600);

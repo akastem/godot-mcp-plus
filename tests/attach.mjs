@@ -39,13 +39,14 @@ async function until(check,what,ms=30000){
   for(const end=Date.now()+ms;Date.now()<end;await sleep(100))if(await check())return;
   throw Error('Timeout: '+what);
 }
-async function connect(){
+async function connect(env_={}){
   const client=new Client({name:'attach-test',version:'1'},{capabilities:{}});
-  await client.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env,stderr:'ignore'}));
+  await client.connect(new StdioClientTransport({command:process.execPath,args:['build/index.js'],env:{...env,...env_},stderr:'ignore'}));
   const raw=async(name,args={})=>{const r=await client.callTool({name:'catalog_call',arguments:{name:'live_'+name,args}});return {error:r.isError===true,text:r.content[0].text};};
   return {client,raw,call:async(name,args)=>{const r=await raw(name,args);assert(!r.error,name+' '+r.text.slice(0,500));return JSON.parse(r.text);}};
 }
 const doctor=(...args)=>spawnSync(process.execPath,['build/index.js','doctor',...args],{encoding:'utf8',env,windowsHide:true});
+const remove=()=>spawnSync(process.execPath,['build/index.js','remove',root],{encoding:'utf8',env,windowsHide:true});
 const alive=()=>editor.exitCode===null;
 // Only the scene in the front tab runs, so signal both.
 const flags=['end-user','finish-test'].map(f=>file('.godot/'+f));
@@ -66,6 +67,7 @@ try{
   await until(()=>/MCPRuntime=/.test(fs.readFileSync(file('project.godot'),'utf8')),'project settings saved',15000);
   const report=doctor(root);
   assert.equal(report.status,0,report.stdout);
+  assert.match(remove().stderr,/Close the editor/);
   // A stale session is dropped, one for another process is left alone.
   // On Windows the console executable is a wrapper, the editor has its own process id.
   const {pid}=JSON.parse(fs.readFileSync(file('.godot/mcp-editor.json'),'utf8'));
@@ -78,6 +80,13 @@ try{
   fs.rmSync(session);
   assert(!fs.readFileSync(file('.godot/user-editor.log'),'utf8').includes('127.0.0.1:'+keys.port));
 
+  // An attempt that the client gives up leaves nothing half open.
+  const stop=new AbortController();
+  const given=mcp.client.callTool({name:'catalog_call',arguments:{name:'live_open',args:{projectPath:root}}},undefined,{signal:stop.signal}).catch(()=>'cancelled');
+  await sleep(100);
+  stop.abort();
+  assert.equal(await given,'cancelled');
+  await sleep(3000);
   const opened=await mcp.call('open',{projectPath:root,scene:'res://lab.tscn'});
   assert.equal(opened.attached,true);
   assert.equal(opened.pid,pid);
@@ -96,6 +105,17 @@ try{
   assert(alive(),'closing the client must not close the editor');
   assert(fs.readFileSync(file('.godot/user-editor.log'),'utf8').includes('Disconnected from MCP server'));
 
+  // Tests run in the Godot of the open editor, not in the one of the server.
+  mcp=await connect({GODOT_PATH:join(root,'other-godot.exe')});
+  assert.equal((await mcp.call('open',{projectPath:root})).attached,true);
+  fs.mkdirSync(file('addons/gut'),{recursive:true});
+  fs.mkdirSync(file('test'));
+  fs.writeFileSync(file('addons/gut/gut_cmdln.gd'),'extends SceneTree\nfunc _initialize():\n\tprint("Scripts 1\\nTests 1\\nPassing Tests 1\\n---- All tests passed! ----")\n\tquit()\n');
+  const tests=await mcp.call('run_gut_tests',{});
+  assert.deepEqual([tests.total,tests.all_passed],[1,true],JSON.stringify(tests));
+  fs.rmSync(file('addons/gut'),{recursive:true});
+  await mcp.client.close();
+  await sleep(1200);
   mcp=await connect();
   assert.equal((await mcp.call('open',{projectPath:root})).attached,true);
   const status=await mcp.call('status',{projectPath:root});
@@ -113,6 +133,11 @@ try{
   await until(async()=>!(await mcp.call('status')).editorRunning,'managed editor exit');
   const issues=fs.readFileSync(file('.godot/user-editor.log'),'utf8').split(/\r?\n/).filter(l=>/^(SCRIPT )?ERROR/.test(l));
   assert.deepEqual(issues,[]);
+  // Godot wrote these settings itself.
+  const removed=remove();
+  assert.equal(removed.status,0,removed.stderr);
+  assert(!/godot_mcp|MCPRuntime/.test(fs.readFileSync(file('project.godot'),'utf8')));
+  assert(!fs.existsSync(file('addons')));
   console.log('ATTACH PASS');
 }finally{
   quit();

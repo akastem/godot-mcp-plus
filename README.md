@@ -14,13 +14,15 @@ An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant work 
 ## What it can do
 
 - **Editor.** Read and change scenes, nodes, scripts, resources and project settings, with undo and unsaved changes. Join an editor that is already open.
-- **Running game.** Keyboard, mouse and UI input, screenshots, live properties, waiting for conditions. Start with time stopped and advance it by an exact number of physics frames.
+- **Running game.** Keyboard, mouse and UI input, screenshots, a series of moments in one picture, live properties, waiting for conditions. Start with time stopped and advance it by an exact number of physics frames.
 - **Code.** Definitions, references, renames and diagnostics from Godot's language server. Breakpoints, call stack, variables and stepping through the debugger.
-- **Picture.** Flicker, z-fighting, shadows, light levels, overdraw, GPU time. Compare shader variants and lighting settings on the same frame.
+- **Speed.** Frame time, draw calls and GPU time, and which GDScript function takes the time.
+- **Picture.** Flicker, z-fighting, shadows, light levels, overdraw. Compare shader variants and lighting settings on the same frame.
+- **Interface.** Check a menu on several screens and in several languages: cut texts, overlaps, buttons over the edge.
 - **Tests.** GUT and gdUnit4, scenarios with checks, bug recordings that replay, smoke tests with random input, image regression.
 - **Project health.** Broken references with repair, unused files, signal cycles, file checkpoints with selective rollback.
 
-323 commands in total. Clients see 108 by default, or 11 in the [compact mode](#how-many-commands-the-client-sees), and find the rest by search.
+327 commands in total. Clients see 108 by default, or 11 in the [compact mode](#how-many-commands-the-client-sees), and find the rest by search.
 
 ## Why another Godot MCP server?
 
@@ -233,6 +235,20 @@ Ask in your own words. In brackets are the commands the assistant is likely to u
 }
 ```
 
+### Movement in one picture
+
+A single screenshot does not show how something moves. With `count`, `live_take_screenshot` joins several moments into one picture, here a jump in 9 steps:
+
+```json
+{
+  "count": 9, "every": 4,
+  "sequence": [
+    { "at_frame": 0, "event": { "type": "key", "key": "Space", "pressed": true } },
+    { "at_frame": 4, "event": { "type": "key", "key": "Space", "pressed": false } }
+  ]
+}
+```
+
 ### Exact physics steps
 
 Start with `live_run_scene` and `{"frozen": true}`, then move time with `live_step_frames`:
@@ -263,9 +279,9 @@ Set `GODOT_PLUS_CATALOG` in the `env` block of the client:
 
 | Value | Commands | Context, about |
 |---|---|---|
-| `compact` | 11 | 2,600 tokens |
+| `compact` | 11 | 2,800 tokens |
 | `base`, default | 108 | 20,000 tokens |
-| `all`, default in Codex | 323 | 65,000 tokens |
+| `all`, default in Codex | 327 | 65,000 tokens |
 
 In every mode `catalog_find` searches all commands and `catalog_call` runs what it finds.
 
@@ -275,7 +291,7 @@ The server runs on your computer and does what you could do in Godot yourself. T
 
 - open only projects you trust and keep them in version control
 - connect only clients you trust
-- before a release, disable the addon and leave `addons/godot_mcp` out of the export
+- before you export a release, [remove the addon](docs/LIVE.md#updating-and-removing): `node build/index.js remove "/path/to/my-game"`
 
 The editor, the game and the server talk over `127.0.0.1` on a random port with one-time keys. In a normal start of your project the addon stays passive.
 

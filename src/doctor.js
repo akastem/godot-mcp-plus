@@ -4,7 +4,7 @@ import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {VERSION} from './version.js';
-import {addonState,openEditor,ensureAddon} from './live.js';
+import {addonState,openEditor,ensureAddon,removeAddon} from './live.js';
 
 const entry=join(dirname(fileURLToPath(import.meta.url)),'index.js').replaceAll('\\','/');
 const run=(cmd,args)=>{
@@ -28,6 +28,10 @@ export function inspect(exe,projectPath){
   const install=pid?'Close the editor, then call live_open with install=true':'Call live_open with install=true';
   add('addon',addon.state==='current',{current:'Installed',outdated:'Older version '+addon.version,missing:'Not installed',foreign:'addons/godot_mcp belongs to another server'}[addon.state],
     addon.state==='foreign'?'Move addons/godot_mcp away first, nothing is overwritten':install);
+  const remove='node "'+entry+'" remove "'+projectPath.replaceAll('\\','/')+'"';
+  if(addon.state==='missing'&&addon.traces)add('addon_traces',false,'project.godot still loads the deleted addon, the game reports errors at start','Run '+remove+', or install the addon again');
+  if(addon.state!=='missing'&&addon.traces&&fs.existsSync(join(projectPath,'export_presets.cfg')))
+    add('export',true,'Before you export a release run '+remove);
   const enabled=addon.enabled||!!pid;
   if(addon.state==='current')add('addon_enabled',enabled,enabled?'Enabled':'Disabled in project.godot','Enable Godot MCP in Project Settings > Plugins, or '+install.toLowerCase());
   add('editor',true,pid?'Open, process '+pid+', live_open joins it':'No open editor with the addon, live_open starts one');
@@ -46,6 +50,17 @@ export function cli(command,exe,project){
     const report=inspect(exe,project);
     for(const c of report.checks)console.log((c.ok?'ok    ':'FAIL  ')+c.name+': '+c.detail+(c.fix?'\n      '+c.fix:''));
     return report.ok?0:1;
+  }
+  if(command==='remove'){
+    if(!project)throw Error('Pass the project folder: remove <project>');
+    const root=fs.realpathSync(project),done=removeAddon(root);
+    if(!done)console.log('The addon is not installed, nothing to remove.');
+    else{
+      console.log('Addon removed. Backup of project.godot: '+done.backup);
+      if(done.moved)console.log('The files of the addon are now in '+done.moved);
+    }
+    if(fs.existsSync(join(root,'.godot_mcp')))console.log('Your recordings and checkpoints stay in '+join(root,'.godot_mcp'));
+    return 0;
   }
   if(project){
     if(openEditor(project))throw Error('Close the editor of this project first');

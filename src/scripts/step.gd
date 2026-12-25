@@ -3,11 +3,13 @@ extends RefCounted
 ## processed, so pausing right after the signal lets nodes and physics run for
 ## exactly the requested number of frames.
 
+const Job := preload("res://addons/godot_mcp/runtime/job.gd")
 const FROZEN := &"mcp_frozen"
 const GAME_PAUSED := &"mcp_game_paused"
 
 func run(runtime: Node, args: Dictionary) -> Dictionary:
 	var tree := runtime.get_tree()
+	var job := Job.new()
 	var limit := int(args.get("frames", 600 if args.has("until") else 1))
 	var mode := str(args.get("mode", "physics"))
 	if limit < 0 or limit > 3600 or mode not in ["physics", "process"]:
@@ -40,6 +42,12 @@ func run(runtime: Node, args: Dictionary) -> Dictionary:
 	var value: Variant = null
 	var problem := ""
 	while true:
+		if job.over(-1 if args.has("quiet") else done, limit):
+			problem = Job.CANCELLED
+			for at: int in inputs:
+				if at >= done:
+					Job.release(runtime, inputs[at])
+			break
 		if until:
 			if args.has("node_path") and not is_instance_valid(node):
 				problem = "The node was freed at frame %d" % done

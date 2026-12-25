@@ -3,6 +3,7 @@ extends Node
 
 # Single editor entry point for Bridge and the selected MIT commands.
 const Resources := preload("res://addons/godot_mcp/pro/utils/resource_files.gd")
+const Job := preload("res://addons/godot_mcp/runtime/job.gd")
 const Effects := preload("res://addons/godot_mcp/pro/utils/tool_effects.gd")
 var panel: Control
 var commands := {}
@@ -22,6 +23,7 @@ func setup(owner_plugin: EditorPlugin) -> void:
 		elif family == "checkpoint":
 			history = handler
 		commands.merge(handler.get_commands())
+	commands.script_profile = func(args): return await preload("res://addons/godot_mcp/pro/script_profile.gd").new().run(plugin, args)
 
 	panel = preload("res://addons/godot_mcp/pro/ui/history_tab.gd").new()
 	plugin.add_control_to_bottom_panel(panel,"MCP History")
@@ -70,6 +72,7 @@ func _track_breakpoints(finish: bool) -> Dictionary:
 	return {"ok":true,"tracked":breakpoint_rows.size()}
 
 func dispatch(method: String, args: Dictionary, execute: Callable) -> Dictionary:
+	var job := Job.new()
 	if method == "workbench._editor_ports":
 		return preload("res://addons/godot_mcp/attach.gd").ports()
 	if method == "workbench._breakpoint_rows":
@@ -141,9 +144,21 @@ func dispatch(method: String, args: Dictionary, execute: Callable) -> Dictionary
 	if extra or saving:
 		if not commands.has(key):
 			return {"ok":false,"error":"Unregistered operation"}
+		# Commands that start a Godot of their own. Only one of them runs at a time,
+		# so a cancellation cannot stop the process of another command.
+		var starts: bool = key in ["run_smoke_test","repro_replay","repro_finish"]
+		if starts and Job.child:
+			return {"ok":false,"error":"Another smoke test or repro command is still running"}
+		if starts:
+			Job.child = job
+		Job.current = job.id
 		response = await commands[key].call(args)
+		if starts:
+			Job.child = null
 		if write:
 			history.after(ticket,response)
+		if job.over():
+			return {"ok":false,"error":Job.CANCELLED}
 		if response.has("error"):
 			return failure(response)
 		var data: Dictionary = response.result

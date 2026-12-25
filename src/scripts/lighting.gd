@@ -1,6 +1,8 @@
 @tool
 extends RefCounted
 
+const Job = preload("res://addons/godot_mcp/runtime/job.gd")
+
 # Runtime only. No path loading, Object.call or evaluation of user snippets.
 const NESTED = ["environment","attributes","camera_attributes","sky","sky_material",
 	"material_override","material_overlay","material","process_material","mesh",
@@ -224,7 +226,9 @@ func profile(a):
 	var gpu=[]
 	var dt=[]
 	var last=Time.get_ticks_usec()
+	var job=Job.new()
 	for i in range(warm+frames):
+		if job.over(i,warm+frames):break
 		await RenderingServer.frame_post_draw
 		var now=Time.get_ticks_usec()
 		if i>=warm:
@@ -235,6 +239,7 @@ func profile(a):
 			dt.append((now-last)*.001)
 		last=now
 	RenderingServer.viewport_set_measure_render_time(vp,false)
+	if job.over():return {"error":Job.CANCELLED}
 	if not is_instance_valid(root) or tree.current_scene!=root:return {"error":"Scene switched"}
 	return {"cpu_ms":summary(cpu),"gpu_ms":summary(gpu),"frame_ms":summary(dt),"warmup":warm,"resolution":encode(Vector2(tree.root.get_texture().get_size())),"renderer":RenderingServer.get_current_rendering_method()}
 

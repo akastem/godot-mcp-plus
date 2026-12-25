@@ -24,14 +24,22 @@ When the client closes, the editor stays open and the next session joins it agai
 
 After an update of the server call `live_open` with `install:true` once. Only unchanged files of known versions are replaced, the old ones are kept in `.godot`. If you edited a file of the addon, the update stops.
 
-To remove the addon, disable Godot MCP in the plugin settings, check that the `MCPRuntime` autoload is gone, close the editor and delete `addons/godot_mcp`. Do the same before you export a release.
+To remove the addon, close the editor and run this in the folder of the server:
+
+```sh
+node build/index.js remove "/path/to/my-game"
+```
+
+It takes the plugin and the `MCPRuntime` autoload out of `project.godot` and leaves all other settings as they are. The files of the addon move to `.godot/live-removed-*`, so your own edits in them are not lost. Recordings and checkpoints in `.godot_mcp` stay.
+
+Do this before you export a release. If you only delete the folder or exclude it from the export, the game reports errors about the missing autoload at start. `doctor` finds such leftovers and `remove` cleans them up. `live_open` with `install:true` brings the addon back.
 
 ## Safety
 
 - The connection is a WebSocket on `127.0.0.1` with a random port. The keys are passed in the environment of the started processes.
 - An editor that is already open gets the keys in the one-time file `.godot/mcp-session.json`. It names one process, is valid for 30 seconds and is deleted after reading. When the server disconnects, the addon forgets the keys.
 - In a normal start of the project the handlers are off.
-- `live_game_eval` and conditions such as in `live_await_condition` run GDScript with your user rights. Connect only clients you trust and open only projects you trust.
+- `live_editor_eval`, `live_game_eval` and conditions such as in `live_await_condition` run GDScript with your user rights. Connect only clients you trust and open only projects you trust.
 
 ## Main commands
 
@@ -44,9 +52,70 @@ To remove the addon, disable Godot MCP in the plugin settings, check that the `M
 | `live_camera` | Camera3D of the game: `position` and `look_at` in world space, `fov` in degrees. Without arguments returns the pose. A camera script may overwrite it on the next frame |
 | `live_send_input`, `live_replay_input_sequence`, `live_step_frames` | Single input, input by frames, waiting for frames |
 | `live_take_screenshot`, `live_compare_screenshots` | PNG files, by default in `.godot/live-frames`. `diff_output` saves a map of the differences |
+| `live_take_screenshot` with `count` | A series of 2 to 24 moments in one picture, see [below](#a-series-of-pictures) |
 | `live_scenario` | Pictures before and after an input sequence, pixel comparison and exact checks. A failed check returns an error and `passed=false` |
 | `live_performance` | Frame intervals, average FPS, p95, draw calls and primitives. `source_triangles` counts the source meshes, not the triangles after LOD and culling |
+| `live_script_profile` | GDScript functions by time, see [below](#slow-scripts) |
+| `live_ui_check` | Problems of the interface on other screens and in other languages, see [below](#the-interface-on-other-screens) |
 | `live_intersections` | Collision shapes that overlap, and triangle intersections of visible meshes. Full containment and skinned meshes need a separate check. Look at `truncated` and `skipped` |
 | `live_get_errors` | Errors of the editor and the debugger |
 
 An example for `live_scenario` is in the [README](../README.md#play-and-check-in-one-call). It works on the test project in `tests/fixture`: the right arrow moves the orange cube, R puts it back.
+
+## A series of pictures
+
+`live_take_screenshot` with `count` shows how an animation, an effect or a camera moves:
+
+| Parameter | Meaning |
+|---|---|
+| `count` | Number of pictures, 2 to 24. They are read from left to right and carry their frame number |
+| `every` | Physics frames between two pictures, 6 by default. A series covers at most 1200 frames |
+| `roi` | `[x, y, width, height]`: only a part of the picture, so that details stay large |
+| `sequence` | Input by frame, as in `live_step_frames` |
+
+- The joined picture has at most 1600 pixels per side. Few pictures or a small `roi` show more detail.
+- `change` is the average difference to the picture before, from 0 to 255. 0 means that nothing visible moved.
+- The game is paused while a picture is read, so the distance in physics frames is exact. It then runs on, or stays frozen if it was. What moves in `_process` follows real time and may vary a little between runs. Shaders with `TIME` and nodes with `PROCESS_MODE_ALWAYS` do not stop.
+
+## The interface on other screens
+
+Open the menu, then call `live_ui_check`. Without arguments it takes common screens in the orientation of the project and all its translations:
+
+```json
+{"sizes":["1920x1080","1024x768","2560x1080"],"locales":["en","de","pseudo"]}
+```
+
+| Problem | Meaning |
+|---|---|
+| `text_cut` | The text needs more room than its control has |
+| `over_the_edge`, `off_screen` | The control is partly or completely outside the screen |
+| `cut_by_parent`, `out_of_panel` | A parent cuts it off, or it sticks out of its panel |
+| `overlap`, `covered` | Two texts or buttons lie on each other, or something hides the text |
+
+- Each problem names the node, the text and the `screens` with the language. A picture marks the places in red.
+- `pseudo` makes every text about a third longer. It shows where a translation will not fit before there is one.
+- The window keeps its size. The game gets the area it would have on that screen according to the stretch settings of the project, and everything is restored afterwards. Screens with the same area are checked once, see `layouts`.
+- Code that reads the real window size, and settings that depend on the device such as safe areas, are not covered.
+- Without `locales` all translations are checked, and the current and the fallback language if they have none, because then the texts in the scene are what the player reads.
+- Only what is visible at that moment is checked, and texts that the game drew itself are not found. Controls that are outside on every screen, also on that of the project itself, are taken for parked ones and listed in `always_off_screen`.
+- `not_checked` counts what was left out: `covered` controls below something one cannot see through, controls that move with a 2D camera (`in_world`, only the edges are not checked), separate `windows` and `viewports`.
+
+## Slow scripts
+
+`live_script_profile` measures the running game for `seconds` and lists the functions with the most time:
+
+- `self_ms` is the time in the function itself, `total_ms` includes what it calls. `sort:"total"` shows which branch is expensive.
+- `worst_frame` has the functions of the slowest frame. It explains a stutter that disappears in the average.
+- `sequence` plays input during the measurement and ends with it, see `input_cut`. `path` limits the list to a folder, `native:true` adds the engine methods that scripts call.
+
+It uses the profiler of Godot, which makes scripts slower. Small functions that are called often look more expensive than they are. Compare functions with each other and take the frame rate from `live_performance`. C# and the time that the engine spends on physics or drawing are not in the list.
+
+## Progress and cancellation
+
+Long commands report how far they are, such as `Frame 120 of 600`, `Test 14: test_jump` or `Export 42%`. A client sees this if it asks for progress, as the MCP standard describes. Others work as before.
+
+When the client cancels a call, the command stops, restores what it changed, releases held keys, and the next command can run. Tests, exports and smoke tests also end the Godot they started.
+
+What runs in the background goes on when the call ends, tests for at most an hour. Closing the client stops its tests. `live_cancel_job` stops a test run with `async:true` or an export by its `job_id`. For an export in one call, with progress, use `live_export_project` with `wait:true`.
+
+Not everything can be interrupted: a script that blocks the game or the editor, such as an endless loop in `live_editor_eval`, has to end by itself.

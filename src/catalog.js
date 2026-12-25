@@ -16,14 +16,18 @@ export const watchFields={...node,signals:{...list(s),uniqueItems:true,maxItems:
   frames:{type:'integer',minimum:1,maximum:1200},until:schema({signal:s,property:s,equals:{}}),click:s,
   sequence:{...list(schema({at_frame:{type:'integer',minimum:0},event:o},['at_frame','event'])),maxItems:512}};
 const extras=[];
-function add(group,key,description,fields,required=[],provider='workbench'){
-  extras.push({group,key,provider,tool:{name:'live_'+key,description,inputSchema:schema(fields,required)}});
+function add(group,key,description,fields,required=[],provider='workbench',published=key){
+  extras.push({group,key,provider,tool:{name:'live_'+published,description,inputSchema:schema(fields,required)}});
 }
 add('editor','wait_for_import','Wait for the current source versions, import outputs and idle editor. Pass paths, optionally async=true, then poll with job_id.',{paths:list(s),scan:b,timeout_sec:n,async:b,job_id:s});
 add('editor','get_unsaved_state','List unsaved scenes, scripts and resources.');
 add('editor','get_editor_camera','Read the 3D editor viewport, distinct from the running game.');
 add('editor','set_editor_camera','Position the editor 3D view and report actual pose.',{position:vec,rotation_degrees:vec,look_at:vec,fov:n});
 add('editor','focus_node','Frame a Node3D in the editor. Use a scene-relative path. from_game reports runtime-only paths.',{...node,view:s,from_game:b,position:vec},['node_path']);
+add('editor','execute_editor_script','Run a GDScript snippet inside the open EDITOR, for work that has no command of its own: TileSet, VisualShader, MultiMesh, curves, import scripts. The snippet is a function body on a @tool Node and may use await for up to 25 s. EditorInterface.get_edited_scene_root() is the active scene. Use return for a value and _mcp_print(x) for output lines. Direct node changes have no undo: use EditorInterface.get_editor_undo_redo(), or at least EditorInterface.mark_scene_as_unsaved(). Set owner on new nodes, then call live_save_scene. For the running game use live_game_eval.',{
+  code:{...s,description:'Function body. Own functions may stand beside it.'},
+  scene_path:{...s,description:'Refuse to run unless this scene is active.'},
+  allow_unsafe_editor_io:{...b,description:'Permit direct file writes such as ResourceSaver.save. Do not write files that are open in the editor.'}},['code'],'workbench','editor_eval');
 add('analysis','find_broken_references','Locate missing external files and UID targets in scenes, resources, code and settings.',{...scope,max_results:n});
 add('refactor','repair_references','Preview file reference repairs. Use fixes [{from,to,file?}] to resolve ambiguity, apply=true to write, undo for a backup.',{...scope,fixes:list(o),apply:b,undo:s});
 add('refactor','cross_scene_set_property','Preview a property change across saved scenes. To write set force=true and dry_run=false.',{type:s,property:s,value:{},path_filter:s,exclude_addons:b,force:b,dry_run:b},['type','property','value']);
@@ -42,6 +46,18 @@ add('testing','repro_replay','Replay a saved bug in an isolated child process an
 add('testing','repro_list','List persistent bug recordings in this project.');
 add('testing','run_smoke_test','Explore UI, scenes and gameplay with seeded input and isolated saves. Only on disposable offline projects. actions limits InputMap actions. save_routes keeps each walk for repro_replay.',{scene:s,max_sec:{...n,minimum:10,maximum:600},seed:n,actions:{...list(s),uniqueItems:true},save_routes:b,all_scenes:b,headless:b});
 add('testing','watch','Sample properties and capture signal arguments together by frame. Subscribes before click or sequence. Optional until {signal} or {property,equals}.',watchFields,['node_path','frames'],'runtime');
+add('testing','ui_check','Check the interface of the RUNNING game on several screens and in several languages: cut texts, controls over the edge of the screen, overlaps. Returns the problems and a picture with red frames around them. The window keeps its size and everything is restored. Checks what is visible now, so open the menu first.',{
+  sizes:{...list({type:'string',pattern:'^[1-9]\\d{1,4}x[1-9]\\d{1,4}$'}),minItems:1,maxItems:20,uniqueItems:true,description:'Screens such as "1920x1080". Default: common screens in the orientation of the project.'},
+  locales:{...list({type:'string',minLength:2,maxLength:20}),minItems:1,maxItems:40,uniqueItems:true,description:'Default: all translations of the project, and the language of the texts without one. "pseudo" makes every text about a third longer, to test without a translation.'},
+  node_path:{...s,description:'Only this part of the tree.'},settle_frames:{type:'integer',minimum:2,maximum:120,description:'Frames to wait after each change, 3 by default. Raise it if the interface moves into place with an animation.'},
+  limit:{type:'integer',minimum:1,maximum:200},return_base64:{...b,description:'Return the picture too, not only its path. Default true.'}},[],'runtime');
+add('testing','script_profile','Find out which GDScript functions take the time of the RUNNING game: calls, own and total time per function, and the functions of the slowest frame. Uses the profiler of Godot, which slows the game down, so compare functions with each other and use live_performance for the frame rate.',{
+  seconds:{type:'number',minimum:0.2,maximum:60,description:'3 by default.'},
+  sort:{...choice('self','total'),description:'self: time in the function itself (default). total: with all functions it calls.'},
+  path:{...s,description:'Only scripts whose path starts with this, for example res://enemies/.'},limit:{type:'integer',minimum:1,maximum:200,description:'Number of functions, 20 by default.'},
+  native:{...b,description:'Also list calls of engine methods.'},
+  sequence:{...list(schema({at_frame:{type:'integer',minimum:0},event:o},['at_frame','event'])),minItems:1,maxItems:512,description:'Input during the measurement, by frame. It ends with the measurement. Same events as live_send_input.'}});
+add('testing','cancel_job','Stop a background job by its job_id: an export or a test run started with async=true. A call the client still waits for is cancelled by the client itself.',{job_id:s},['job_id'],'job');
 add('analysis','project_audit','Aggregate dependencies, signal flow, missing files, unused assets and optional scene integrity.',{include_addons:b,scene_path:s},[],'aggregate');
 
 const aliases=new Map([
@@ -62,11 +78,12 @@ const adapter=key=>key.startsWith('gd_')?'lsp':key.startsWith('debug_')?'dap':
   ['find_unused_resources','get_project_statistics'].includes(key)?'scan':
   key==='map_project'?'map':RUNTIME_ONLY_TOOLS.has(key)?'runtime':key==='list_signal_connections'?'dual':'editor';
 const notes={
-  export_project:'Start a shadow workspace export. Use a .pck path for a data pack or the platform executable extension for a full build. Poll live_get_export_status.',
+  export_project:'Export a copy of the project in the background. Saves all open scenes first, which stops the running game. Use a .pck path for a data pack or the platform executable extension for a full build. Poll live_get_export_status and stop it with live_cancel_job, or pass wait=true to get the result in one call.',
   restart_editor:'Restart the managed Godot editor and disconnect briefly. Poll live_status for reconnection.',
   node_property_defaults:'Instantiate a temporary Node of this type and list editable properties with their default values.',
   validate_script_references:'Check literal group names, input actions and signal names in GDScript. For file paths use live_find_broken_references.',
-  run_gut_tests:'Run the GUT or gdUnit4 tests of the project in a separate headless Godot. Returns total, passed, failed, all_passed and a log tail, for gdUnit4 also each failure. For long suites pass async=true and poll live_get_gut_status.',
+  run_gut_tests:'Run the GUT or gdUnit4 tests of the project in a separate headless Godot. Returns total, passed, failed, all_passed and a log tail, for gdUnit4 also each failure. For long suites pass async=true, poll live_get_gut_status and stop it with live_cancel_job.',
+  take_screenshot:'After live_open. Take a picture of the running game, save it as a PNG and return it. With count take a series over time and get one picture of all moments, to judge movement, animation, effects or a camera. change tells how much each picture differs from the one before (0 = nothing moved). Needs live_run_scene.',
   save_scene:'Save the active editor scene only after import settles and conflicts are checked. Pass scene_path to pin the target, or first select the scene with live_open_in_godot.',
   batch:'Run a check plan of read-only steps and measurements, then save JSON and HTML. Temporary changes are rolled back. To edit scenes use live_batch_execute, to drive the game use live_batch_runtime.',
   batch_execute:'Run up to 100 EDITOR commands {tool,args} in one request, in order. Not a transaction, each command saves on its own. For many edits of one scene use live_editor_batch_edit. Commands of the running game are refused here, use live_batch_runtime. Cannot be nested.',
@@ -126,12 +143,21 @@ export function createCatalog(original){
       p.frozen={...b,description:'Start with game time stopped before the first frame. Advance with live_step_frames, release with freeze=false there.'};
       p.build_csharp={...b,description:'Build the C# project first. On errors the scene does not start and the compiler messages are returned.'};
     }
+    if(key==='take_screenshot'){
+      p.save_to={...s,description:'Optional res:// path of the PNG. Default: a new file in res://.godot/live-frames.'};
+      p.return_base64={...b,description:'Return the picture too, not only its path. Default true.'};
+      p.count={type:'integer',minimum:2,maximum:24,description:'Take a series of this many pictures and join them into one, numbered by frame.'};
+      p.every={type:'integer',minimum:1,maximum:600,description:'Physics frames between two pictures of a series, 6 by default (0.1 s at 60 ticks).'};
+      p.roi={...list({type:'integer'}),minItems:4,maxItems:4,description:'x,y,width,height: only this part of the picture, for details in a series.'};
+      p.sequence={...list(schema({at_frame:{type:'integer',minimum:0},event:o},['event'])),maxItems:512,description:'Input during a series, by frame. Same events as live_send_input.'};
+    }
     if(key==='step_frames'){
       p.until={...s,description:'Stop early when this expression is true, for example "node.is_on_floor()". tree and node are in scope. frames is then the limit, 600 by default.'};
       p.node_path={...s,description:'Node available as node in until.'};
       p.freeze={...b,description:'true stops game time after the step, false lets it run on. Default keeps the current state. Nodes with PROCESS_MODE_ALWAYS are not stopped.'};
       p.sequence={...list(schema({at_frame:{type:'integer',minimum:0},event:o},['event'])),maxItems:512,description:'Input events by frame of this step, same events as live_send_input. Use it while time is frozen, a separate live_send_input would be missed.'};
     }
+    if(key==='export_project')p.wait={...b,description:'Answer when the export is finished. Shows its progress, cancelling the call stops the export.'};
     if(key==='run_gut_tests')p.framework={...choice('gut','gdunit4'),description:'Default: the one installed in addons, GUT if both.'};
     return tool;
   }

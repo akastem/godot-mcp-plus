@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Job := preload("res://addons/godot_mcp/runtime/job.gd")
+
 # Per-call state. Never return engine objects through the wire.
 var budget := 0
 var clipped := false
@@ -79,9 +81,12 @@ func performance(tree: SceneTree, count: int) -> Dictionary:
 	var calls := []
 	var primitives := []
 	var scene := tree.current_scene.get_instance_id()
+	var job := Job.new()
 	await tree.process_frame
 	var prev := Time.get_ticks_usec()
 	for i in count:
+		if job.over(i, count):
+			return {"error":Job.CANCELLED}
 		await tree.process_frame
 		var now := Time.get_ticks_usec()
 		dt.append((now-prev)/1000.0)

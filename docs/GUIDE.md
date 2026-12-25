@@ -2,7 +2,7 @@
 
 [All commands](CATALOG.md) · [Checks](VERIFICATION.md) · [Editor and game](LIVE.md) · [Diagnostics](LABS.md) · [Lighting](LIGHTING.md) · [Shaders](SHADER_LAB.md)
 
-The server publishes 323 commands: 306 `live_` commands for the open editor and the running game, 14 standalone commands and 3 `catalog_` commands.
+The server publishes 327 commands: 310 `live_` commands for the open editor and the running game, 14 standalone commands and 3 `catalog_` commands.
 
 ## Finding commands
 
@@ -47,7 +47,9 @@ Use a separate copy of the project for smoke tests, input recordings and bulk ed
 | Read the current tab or any scene file | `live_scene_tree_dump`, `live_read_scene` |
 | Change one scene in the editor | `live_editor_batch_edit` |
 | Try changes in the running game and undo them | `live_scene_batch_edit` |
+| Run GDScript in the editor, or in the running game | `live_editor_eval`, `live_game_eval` |
 | Move the game camera or the editor view | `live_camera`, `live_set_editor_camera` |
+| What takes the time: the frame, the graphics card or a script | `live_performance`, `live_gpu_profile`, `live_script_profile` |
 | Class reflection or class documentation | `live_classdb_query`, `live_get_class_reference` |
 | Rename a symbol by meaning or as text | `live_gd_rename`, `live_rename_symbol_text` |
 | Repeat player movement in this run, or keep a bug as a file | `live_player_record`, `live_repro_record` |
@@ -76,6 +78,21 @@ Some commands of godot-mcp-bridge were merged or got clearer names. The old name
 
 `studio_find`, `studio_call`, `studio_groups` and the `GODOT_STUDIO_*` variables of earlier versions work too.
 
+## GDScript in the editor
+
+`live_editor_eval` runs a snippet inside the open editor. Use it for work that has no command of its own, such as a TileSet, a VisualShader or a MultiMesh:
+
+```json
+{"scene_path":"res://level.tscn","code":"var atlas := TileSetAtlasSource.new()\natlas.texture = load(\"res://tiles.png\")\natlas.create_tile(Vector2i(0, 0))\nvar tiles := TileSet.new()\ntiles.add_source(atlas, 0)\nEditorInterface.get_edited_scene_root().get_node(\"Tiles\").tile_set = tiles\nEditorInterface.mark_scene_as_unsaved()"}
+```
+
+- `return` gives back a value as text, `_mcp_print(x)` adds a line to `output`. `print` only writes to the console.
+- With `scene_path` the snippet runs only if this scene is active.
+- Direct changes of nodes cannot be undone. For undo use `EditorInterface.get_editor_undo_redo()`. New nodes need an `owner`, otherwise they are not saved.
+- `live_save_scene` writes the scene. Direct file writes such as `ResourceSaver.save` need `allow_unsafe_editor_io:true`. This check catches accidents, it is not a sandbox.
+- After an error, what the snippet did before it stays done. An endless loop freezes the editor.
+- Changed project files are recorded, `live_checkpoint_restore` takes them back.
+
 ## Exact time steps
 
 `live_run_scene` with `frozen:true` starts the game with time stopped before the first frame. Then time moves only on command:
@@ -91,7 +108,7 @@ Some commands of godot-mcp-bridge were merged or got clearer names. The old name
 
 ## Tests
 
-`live_run_gut_tests` runs GUT or gdUnit4, whichever is installed. `framework` chooses one. For long suites pass `async:true` and poll `live_get_gut_status`.
+`live_run_gut_tests` runs GUT or gdUnit4, whichever is installed. `framework` chooses one. For long suites pass `async:true`, poll `live_get_gut_status` and stop them with `live_cancel_job`.
 
 Checked with gdUnit4 6.2.3 on Godot 4.8. Good to know:
 

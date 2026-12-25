@@ -54,7 +54,7 @@ try{
  const full=await list();
  const published=new Map(full.map(t=>[t.name,t]));
  assert.equal(published.size,full.length);
- assert.equal(full.length,323);
+ assert.equal(full.length,327);
  // Hints drive permissions and parallel calls in clients. Texts may only name real tools.
  const known=new Set([...full.map(t=>t.name),...allTools.map(t=>t.name)]);
  for(const t of [...full,...base]){
@@ -102,7 +102,10 @@ try{
        assert(fn,t.name);
        impl=location('src/index.ts',"async "+fn+"\\(");
      }
-   }else if(r.provider==='workbench'){
+   }else if(r.key==='script_profile')impl=location('src/scripts/script_profile.gd','func run');
+   else if(r.key==='ui_check')impl=location('src/scripts/ui_check.gd','func run');
+   else if(r.provider==='job')impl=location('src/services.js',"'cancel_job'");
+   else if(r.provider==='workbench'){
      const f=fs.readdirSync('vendor/pro/commands').find(f=>read('vendor/pro/commands/'+f).includes('"'+r.key+'": _'));
      impl=location('vendor/pro/commands/'+f,'"'+r.key+'": _');
    }else if(r.provider==='runtime')impl=location('src/scripts/watch.gd','func run');

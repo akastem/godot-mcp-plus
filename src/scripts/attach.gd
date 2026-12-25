@@ -60,7 +60,7 @@ func leave() -> void:
 ## hides the arguments that set them from scripts. They are in the environment.
 static func ports() -> Dictionary:
 	var settings := EditorInterface.get_editor_settings()
-	var result := {"ok": true}
+	var result := {"ok": true, "executable": OS.get_executable_path()}
 	for row: Array in [["lsp", "network/language_server/remote_port"], ["dap", "network/debug_adapter/remote_port"]]:
 		var own := OS.get_environment("GODOT_MCP_%s_PORT" % row[0].to_upper())
 		result[row[0]] = own.to_int() if own.is_valid_int() else int(settings.get_setting(row[1]))

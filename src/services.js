@@ -4,9 +4,12 @@ import http from 'node:http';
 import fs from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {WebSocketServer} from 'ws';
 import {projectMapAnswer} from 'godot-mcp-bridge/dist/project-map.js';
 import {hasGdUnit,runGdUnit} from './gdunit.js';
+import {hasGut,runGut} from './gut.js';
+import {always,check,progress,signal} from './progress.js';
 import {projectStatistics,findUnusedResources} from 'godot-mcp-bridge/dist/project-scan.js';
 
 // Godot 4.7 reads both optional DAP Source fields unconditionally.
@@ -30,8 +33,9 @@ export async function editorServices(existing,exe){
   let lsp,dap,remote;
   try{[lsp,dap,remote]=await Promise.all(sockets.map(listen));}
   finally{for(const socket of sockets)socket.close();}
-  // An editor that is already open keeps its own language and debug ports.
-  if(existing)({lsp,dap}=existing);
+  // An editor that is already open keeps its own language and debug ports, and
+  // tests run in its Godot, which may be another version than ours.
+  if(existing)({lsp,dap,executable:exe=exe}=existing);
   // Bridge reads the port once at module load. Use a fresh instance per editor.
   const env={GODOT_MCP_LSP_PORT:String(lsp),GODOT_MCP_DAP_PORT:String(dap)};
   const previous={...process.env};
@@ -63,18 +67,63 @@ export async function editorServices(existing,exe){
     pending=next.catch(()=>{});
     return next;
   }
-  const jobs=new Map();
+  const jobs=new Map(),stops=new Map();
   let importing=false;
   function remember(id,job){
-    if(jobs.size>=32)for(const [old,{status}] of jobs)if(status!=='running'){jobs.delete(old);break;}
+    if(jobs.size>=32)for(const [old,{status}] of jobs)if(status!=='running'){jobs.delete(old);stops.delete(old);break;}
     jobs.set(id,job);
     return job;
+  }
+  // Tests run in a Godot of their own, so the editor stays free.
+  function runTests(run,framework,a){
+    // Shows the name of the last finished test as well.
+    if(!a.async)return run({signal:signal(),seen:(n,name)=>progress(n,undefined,'test','Test '+n+': '+name)});
+    const stop=new AbortController(),job_id=framework+'_'+randomUUID();
+    const job={ok:true,job_id,framework,status:'running'};
+    // A wrong folder throws here, before there is a job to poll. The job goes on
+    // when this call ends, until it is done or live_cancel_job stops it.
+    const running=always(()=>run({timeout:3600000,signal:stop.signal,seen:(finished,last_test)=>Object.assign(job,{finished,last_test})}));
+    remember(job_id,job);
+    running.then(r=>Object.assign(job,r,{status:'done'}),e=>Object.assign(job,stop.signal.aborted?{status:'cancelled'}:{ok:false,error:e.message,status:'done'}))
+      .finally(()=>stops.delete(job_id));
+    stops.set(job_id,()=>stop.abort());
+    return job;
+  }
+  async function exportStatus(job_id,invoke,cancel){
+    const {log_file,...data}=await invoke('get_export_status',{job_id,...(cancel?{cancel}:{})});
+    // The editor cannot open this file while the export writes it. It has lines
+    // such as "[  42% ] savepack | Storing File: res://main.tscn".
+    if(log_file){
+      let text='';
+      try{text=fs.readFileSync(log_file,'utf8');}catch(e){if(!['ENOENT','EBUSY','EPERM'].includes(e.code))throw e;}
+      const last=[...text.matchAll(/\[ *(\d+)% \] *(.*)/g)].at(-1);
+      if(last)Object.assign(data,{percent:Number(last[1]),step:last[2].trim()});
+    }
+    if(data.status!=='cancelled')return data;
+    const {error_detail,...rest}=data;
+    return {...rest,ok:true,message:data.artifact_written?'Cancelled. The file at artifact may be incomplete.':'Cancelled'};
+  }
+  async function stopExport(job_id,invoke){
+    let data=await exportStatus(job_id,invoke,true);
+    for(let i=0;i<50&&data.status==='running';i++){await sleep(100);data=await exportStatus(job_id,invoke);}
+    return data;
   }
   let closeMap;
   return {env,argv:['--debug-server','tcp://127.0.0.1:'+remote,'--lsp-port',String(lsp),'--dap-port',String(dap)],
     close(){closeMap?.();},
     async call(row,a,root,invoke){
       const key=row.singular?.validate(a)?row.singular.key:row.key;
+      if(key==='cancel_job'){
+        if(/^export_/.test(a.job_id))return stopExport(a.job_id,invoke);
+        const job=jobs.get(a.job_id);
+        if(!job)throw Error('Unknown or expired job '+a.job_id);
+        if(job.status==='running'){
+          if(!stops.has(a.job_id))throw Error('This job cannot be cancelled');
+          stops.get(a.job_id)();
+          for(let i=0;i<50&&job.status==='running';i++)await sleep(100);
+        }
+        return {...job,ok:true};
+      }
       switch(row.provider){
         case 'lsp':return language.handleLspTool(key,a,root);
         case 'dap':return debugCall(key,a,root,invoke);
@@ -126,20 +175,31 @@ export async function editorServices(existing,exe){
         return {...await invoke(key,scene),build};
       }
       if(key==='get_gut_status'&&jobs.has(a.job_id))return jobs.get(a.job_id);
-      if(key==='run_gut_tests'&&(a.framework==='gdunit4'||!a.framework&&hasGdUnit(root)&&!fs.existsSync(join(root,'addons/gut')))){
+      if(key==='run_gut_tests'&&(a.framework==='gdunit4'||!a.framework&&hasGdUnit(root)&&!hasGut(root))){
         if(!hasGdUnit(root))throw Error('gdUnit4 is not installed in res://addons/gdUnit4');
-        // A wrong folder throws here, before there is a job to poll.
-        const run=runGdUnit(root,exe,a.test_dir);
-        if(!a.async)return run;
-        const job_id='gdunit_'+randomUUID();
-        const job=remember(job_id,{ok:true,job_id,framework:'gdunit4',status:'running'});
-        run.then(r=>Object.assign(job,r,{status:'done'}),e=>Object.assign(job,{ok:false,error:e.message,status:'done'}));
-        return job;
+        return runTests(options=>runGdUnit(root,exe,a.test_dir,options),'gdunit4',a);
       }
-      if(key==='run_gut_tests'||key==='get_gut_status'){
-        const data=await invoke(key,a);
+      if(key==='run_gut_tests')return runTests(options=>runGut(root,exe,a,options).then(data=>{
         const errors=data.log?.split(/\r?\n/).filter(line=>/^(SCRIPT )?ERROR:/.test(line));
-        return errors?.length?{...data,engine_errors:errors,passed:false}:data;
+        return errors?.length?{...data,engine_errors:errors,all_passed:false}:data;
+      }),'gut',a);
+      if(key==='get_gut_status')throw Error('Unknown or expired job '+a.job_id);
+      if(key==='get_export_status')return exportStatus(a.job_id,invoke);
+      if(key==='export_project'&&a.wait){
+        const {wait,...options}=a;
+        const {job_id}=await invoke(key,options);
+        try{
+          for(;;){
+            const data=await exportStatus(job_id,invoke);
+            if(data.status!=='running')return {...data,ok:data.status==='done'};
+            if(data.percent!==undefined)progress(data.percent,100,'percent','Export '+data.percent+'%, '+data.step);
+            await sleep(500);
+            check();
+          }
+        }catch(e){
+          if(signal()?.aborted)await always(()=>stopExport(job_id,invoke));
+          throw e;
+        }
       }
       if(key==='get_performance_monitors'){
         const data=await invoke(key,a);

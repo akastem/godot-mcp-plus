@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Job=preload("res://addons/godot_mcp/runtime/job.gd")
+
 class Recorder extends Node:
     var events=[]
     var frame=0
@@ -87,7 +89,9 @@ func execute(t,op,a):
                 var actor=root.get_node_or_null(a.agent_path)
                 if not actor is Node3D:return {"error":"Expected a Node3D agent"}
                 report.agent_reached=false
+                var job=Job.new()
                 for f in range(int(a.get("frames",60))):
+                    if job.over(f,int(a.get("frames",60))):return {"error":Job.CANCELLED}
                     await t.physics_frame
                     if not is_instance_valid(actor):return {"error":"Agent removed during observation"}
                     report.distance=actor.global_position.distance_to(points[-1])
@@ -154,8 +158,10 @@ func take(op,a):
     var angle=0.
     var held={}
     var failed=false
+    var job=Job.new()
     var initial=Time.get_ticks_usec()
     for i in frames:
+        if job.over(i,frames):break
         recorder.frame=i
         for e in events:
             if int(e.at_frame)==i:
@@ -179,6 +185,7 @@ func take(op,a):
     var capture=recorder.events
     var dropped=recorder.dropped
     recorder.queue_free()
+    if job.over():return {"error":Job.CANCELLED}
     if failed:return {"error":"Scene switched or missing camera"}
     if not replay:records[a.name]={"frames":frames,"events":capture,"route":route}
     var last=route[-1].origin
@@ -240,7 +247,9 @@ func track(op,a):
     var query=PhysicsShapeQueryParameters3D.new()
     query.shape=SphereShape3D.new()
     query.shape.radius=maxf(.001,a.get("radius",.03))
+    var job=Job.new()
     for i in frames:
+        if job.over(i,frames):return {"error":Job.CANCELLED}
         await tree.physics_frame
         if not is_instance_valid(n):return {"error":"Tracked node removed"}
         var p=n.global_position if bone<0 else n.global_transform*n.get_bone_global_pose(bone).origin
@@ -315,7 +324,9 @@ func timeline(a):
     var rows=[]
     var prev={}
     var start=Time.get_ticks_usec()
+    var job=Job.new()
     for frame in int(a.get("frames",90)):
+        if job.over(frame,int(a.get("frames",90))):return {"error":Job.CANCELLED}
         await RenderingServer.frame_post_draw
         if not is_instance_valid(root):return {"error":"Scene switched"}
         for n in players:

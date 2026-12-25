@@ -2,6 +2,7 @@ import Ajv from 'ajv';
 import fs from 'node:fs';
 import {join,resolve} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
+import {always,calls,check} from './progress.js';
 
 const text={type:'string',minLength:1,maxLength:320}, bool={type:'boolean'}, num={type:'number'};
 const name={...text,pattern:'^[a-zA-Z0-9_-]{1,60}$'};
@@ -99,8 +100,8 @@ function report(dir,rows,title='Godot · Studio'){
 }
 const readonly=new Set(['take_screenshot','fx_inspect','light_meter','flicker','gpu_profile','light_inventory','performance']);
 export async function studioCall(op,a,env){
-  const check=specs.get(op);
-  if(!check(a))throw Error(ajv.errorsText(check.errors));
+  const valid=specs.get(op);
+  if(!valid(a))throw Error(ajv.errorsText(valid.errors));
   const {invoke,root,names,ready,legacy}=env;
   if(op==='capabilities'){
     const missing=(a.expected??[]).filter(n=>!names.includes(n));
@@ -130,7 +131,9 @@ export async function studioCall(op,a,env){
       if(!validate&&!readonly.has(s.tool)){
         if(!external||external.provider==='dap'||(external.provider==='studio'&&!external.key.startsWith('shader_')&&external.key!=='scenario'))throw Error('Unsupported step '+s.tool);
         if(!external.validate(s.args??{}))throw Error(s.tool+' '+JSON.stringify(external.validate.errors));
-        if(temporary&&(!external.tool.annotations?.readOnlyHint||['await_condition','monitor_properties'].includes(external.key)&&s.args?.setup_code||s.args?.apply||s.args?.save_to))throw Error('Use temporary=false for '+s.tool);
+        // Only its input changes the game.
+        const reads=external.tool.annotations?.readOnlyHint||external.key==='script_profile'&&!s.args?.sequence;
+        if(temporary&&(!reads||['await_condition','monitor_properties'].includes(external.key)&&s.args?.setup_code||s.args?.apply||s.args?.save_to))throw Error('Use temporary=false for '+s.tool);
       }
       if(['batch','review_plan','review_report','transaction'].includes(s.tool))throw Error('Unsupported step '+s.tool);
       if(validate&&!validate(s.args??{}))throw Error(s.tool+' '+ajv.errorsText(validate.errors));
@@ -144,13 +147,15 @@ export async function studioCall(op,a,env){
     let restored=null;
     if(temporary&&ready)await invoke('transaction',{action:'begin'});
     try{
-      for(const s of steps){
+      for(const [i,s] of steps.entries()){
+        check();
+        calls.getStore()?.step(i,steps.length,s.tool);
         const args=s.args??{};
         const data=readonly.has(s.tool)?await legacy(s.tool,args):specs.has(s.tool)?await studioCall(s.tool,args,env):await env.run(s.tool,args);
         rows.push({tool:s.tool,args,data});
       }
     }finally{
-      if(temporary&&ready)restored=(await invoke('transaction',{action:'rollback'})).restored;
+      if(temporary&&ready)restored=(await always(()=>invoke('transaction',{action:'rollback'}))).restored;
       last={dir,rows};
     }
     if(restored===false)throw Error('Incomplete rollback');

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Job := preload("res://addons/godot_mcp/runtime/job.gd")
+
 var events := []
 var overflow := false
 var frame := 0
@@ -40,6 +42,7 @@ func matches(actual: Variant, expected: Variant) -> bool:
 	return typeof(actual) == typeof(expected) and actual == expected
 
 func run(runtime: Node, args: Dictionary) -> Dictionary:
+	var job := Job.new()
 	var target: Node = runtime._resolve_runtime_node(args.node_path)
 	if not target:
 		return {"error":"Unknown runtime node"}
@@ -72,6 +75,12 @@ func run(runtime: Node, args: Dictionary) -> Dictionary:
 	var problem := ""
 	for k in range(int(args.frames)):
 		frame = k
+		if job.over(k, int(args.frames)):
+			problem = Job.CANCELLED
+			for at: int in inputs:
+				if at >= k:
+					Job.release(runtime, inputs[at])
+			break
 		if k == 0 and args.has("click"):
 			var click: Dictionary = runtime._click_control_runtime({"text":args.click,"exact":true})
 			if not click.ok:

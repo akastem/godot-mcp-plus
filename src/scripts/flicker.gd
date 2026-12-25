@@ -1,4 +1,5 @@
 extends RefCounted
+const Job=preload("res://addons/godot_mcp/runtime/job.gd")
 # Per-pixel temporal standard deviation and high-frequency residual in display levels.
 # A plane n.dot(world) = d allows a moving perspective camera to track the first ROI.
 func number(v):
@@ -28,6 +29,7 @@ func run(tree:SceneTree,a:Dictionary):
 	return result
 
 func measure(tree:SceneTree,a:Dictionary,controlled,yaw:float):
+	var job=Job.new()
 	var count=a.get("frames",16)
 	var warm=a.get("warmup",8)
 	var threshold=a.get("threshold",3.)
@@ -85,7 +87,9 @@ func measure(tree:SceneTree,a:Dictionary,controlled,yaw:float):
 	hf.resize(n)
 	prev.resize(n)
 	older.resize(n)
-	for i in int(warm):await RenderingServer.frame_post_draw
+	for i in int(warm):
+		if job.over():return {"error":Job.CANCELLED}
+		await RenderingServer.frame_post_draw
 	var camera=vp.get_camera_3d()
 	var initial=Transform3D()
 	var changed=false
@@ -95,6 +99,7 @@ func measure(tree:SceneTree,a:Dictionary,controlled,yaw:float):
 		shift=Vector3(s[0],s[1],s[2])
 	var started=Time.get_ticks_usec()
 	for frame in int(count):
+		if job.over(frame,int(count)):return {"error":Job.CANCELLED}
 		if frame>0 and is_instance_valid(controlled):
 			controlled.global_transform=Transform3D(Basis(Vector3.UP,yaw*frame)*initial.basis,initial.origin+shift*frame)
 		for _step in (1 if frame==0 else interval):await RenderingServer.frame_post_draw

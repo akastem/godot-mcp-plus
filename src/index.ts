@@ -11,6 +11,7 @@ import { fileURLToPath } from 'url';
 import { VERSION } from './version.js';
 import { publication } from './catalog.js';
 import { catalog, callLive } from './live.js';
+import { stopAll } from './headless.js';
 import { join, dirname, basename, normalize, resolve } from 'path';
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { once } from 'events';
@@ -418,6 +419,7 @@ class GodotServer {
   private async cleanup() {
     this.logDebug('Cleaning up resources');
     this.killActiveProcess();
+    stopAll();
     await this.server.close();
   }
 
@@ -914,11 +916,11 @@ class GodotServer {
     this.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools:registry.list() }));
 
     // Handle tool calls
-    this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    this.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       this.logDebug(`Handling tool request: ${request.params.name}`);
       try {
         const value = await registry.route(request.params.name, request.params.arguments ?? {},
-          (name:string, args:Record<string,unknown>)=>callLive(name,args,this.godotPath));
+          (name:string, args:Record<string,unknown>)=>callLive(name,args,this.godotPath,extra));
         return value.content ? value : {content:[{type:'text',text:JSON.stringify(value)}]};
       } catch(e) {
         return {isError:true,content:[{type:'text',text:String(e)}]};
@@ -2148,8 +2150,8 @@ class GodotServer {
 
       console.error(`[SERVER] Using Godot at: ${this.godotPath}`);
 
-      // The client is gone: do not leave its game running.
-      process.stdin.once('end', () => this.killActiveProcess());
+      // The client is gone: do not leave its game or tests running.
+      process.stdin.once('end', () => { this.killActiveProcess(); stopAll(); });
       const transport = new StdioServerTransport();
       await this.server.connect(transport);
       console.error('Godot MCP server running on stdio');
@@ -2161,10 +2163,10 @@ class GodotServer {
   }
 }
 
-// Create and run the server, or answer `doctor [project]` and `setup [project]`
+// Create and run the server, or answer `doctor [project]`, `setup [project]` and `remove <project>`
 const server = new GodotServer();
 const [command, project] = process.argv.slice(2);
-const start = command === 'doctor' || command === 'setup'
+const start = ['doctor', 'setup', 'remove'].includes(command)
   ? server.command(command, project)
   : server.run();
 start.catch((error: unknown) => {
