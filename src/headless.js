@@ -16,32 +16,35 @@ export function stopAll(){
   }
 }
 export const plain=log=>log.replace(/\x1b\[[\d;]*[A-Za-z]/g,'');
-// line receives each finished line of the output.
+// line receives each finished line, as it comes from stdout and stderr. out and err
+// are the two streams, log is both.
+/** @param {string} exe @param {string[]} args @param {{timeout?:number,signal?:AbortSignal,line?:(text:string)=>void}} [options] */
 export function headless(exe,args,{timeout=600000,signal,line}={}){
   if(signal?.aborted)return Promise.reject(cancelled());
   return new Promise((ok,fail)=>{
-    let log='',rest='',timed_out=false;
+    const kept={log:'',out:'',err:''};
+    let timed_out=false;
     const child=spawn(exe,args,{stdio:['ignore','pipe','pipe'],windowsHide:true});
     const stop=()=>kill(child);
     running.add(child);
     const timer=setTimeout(()=>{timed_out=true;stop();},timeout);
     signal?.addEventListener('abort',stop,{once:true});
     const done=()=>{running.delete(child);clearTimeout(timer);signal?.removeEventListener('abort',stop);};
-    const keep=data=>{log=(log+data).slice(-200000);};
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data',data=>{
-      keep(data);
-      const lines=(rest+data).split(/\r?\n/);
-      rest=lines.pop().slice(-10000);
-      if(line)for(const l of lines)line(plain(l));
-    });
-    child.stderr.on('data',keep);
+    for(const [stream,name] of [[child.stdout,'out'],[child.stderr,'err']]){
+      let rest='';
+      stream.setEncoding('utf8');
+      stream.on('data',data=>{
+        for(const key of ['log',name])kept[key]=(kept[key]+data).slice(-200000);
+        const lines=(rest+data).split(/\r?\n/);
+        rest=lines.pop().slice(-10000);
+        if(line)for(const l of lines)line(plain(l));
+      });
+    }
     child.once('error',e=>{done();fail(e);});
     child.once('close',exit_code=>{
       done();
       if(signal?.aborted&&!timed_out)return fail(cancelled());
-      ok({log:plain(log),exit_code,timed_out});
+      ok({log:plain(kept.log),out:plain(kept.out),err:plain(kept.err),exit_code,timed_out});
     });
   });
 }

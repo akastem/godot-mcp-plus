@@ -31,14 +31,15 @@ func run() -> void:
 	var scripts := 0
 	var tests := 0
 	var passing := 0
+	var failing := 0
 	var started := Time.get_ticks_msec()
 	for path in collect(option("-gdir", "res://test"), "-ginclude_subdirs" in OS.get_cmdline_args()):
 		var script: GDScript = load(path)
-		if script == null or not script.can_instantiate():
-			continue
-		var suite: Node = script.new()
+		var suite: Object = script.new() if script and script.can_instantiate() else null
 		if not suite is GutTest:
-			suite.free()
+			print("\u001b[33m[GUT WARNING]\u001b[0m:  Ignoring script %s because it does not extend GutTest" % path)
+			if suite is Node:
+				suite.free()
 			continue
 		scripts += 1
 		root.add_child(suite)
@@ -48,21 +49,32 @@ func run() -> void:
 				continue
 			tests += 1
 			suite.failures.clear()
+			suite.waits = ""
+			suite.asserts = 0
 			print("* " + method.name)
 			await suite.call(method.name)
 			for text in suite.failures:
 				print("    \u001b[31m[Failed]\u001b[0m:  " + text)
-			if suite.failures.is_empty():
+			if not suite.failures.is_empty():
+				failing += 1
+			elif suite.waits.is_empty() and suite.asserts > 0:
 				passing += 1
+			else:
+				print("    [Pending]:  " + suite.waits if suite.waits else "    [Risky]:  %s did not assert" % method.name)
 		suite.free()
 	if tests == 0:
 		print("\u001b[31m[ERROR]:  \u001b[0mNothing was run.")
 		return quit(0)
 	print("\n= Run Summary\n\nTotals\n------")
 	# Lines that would show 0 are left out.
-	for row in [["Scripts", scripts], ["Tests", tests], ["Passing Tests", passing], ["Failing Tests", tests - passing]]:
+	for row in [["Scripts", scripts], ["Tests", tests], ["Passing Tests", passing], ["Failing Tests", failing], ["Risky/Pending", tests - passing - failing]]:
 		if row[1] > 0:
 			print("%-20s%3d" % row)
 	print("Time              %.3fs\n\n" % ((Time.get_ticks_msec() - started) / 1000.0))
-	print("---- All tests passed! ----" if passing == tests else "---- %d failing tests ----" % (tests - passing))
-	quit(0 if passing == tests else 1)
+	if failing > 0:
+		print("---- %d failing tests ----" % failing)
+	elif passing < tests:
+		print("---- %d pending/risky tests. ----" % (tests - passing))
+	else:
+		print("---- All tests passed! ----")
+	quit(1 if failing > 0 else 0)

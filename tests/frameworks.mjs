@@ -48,15 +48,24 @@ function checkGdUnit({mixed,good,orphan,crash,broken,empty}){
   assert(!empty.ok&&empty.exit_code===0);
   assert.match(empty.error,/no tests/);
 }
-function checkGut({mixed,good,empty}){
+function checkGut({mixed,good,empty,pending,broken,only_broken}){
   assert.deepEqual(numbers(mixed),[3,2,1,0,false,1]);
   assert.deepEqual([...numbers(good),good.scripts],[2,2,0,0,true,0,2]);
   assert(!empty.ok&&empty.exit_code===0);
   assert.match(empty.error,/test dir/);
+  assert.deepEqual([...numbers(pending),pending.pending],[3,1,0,0,true,0,2]);
+  assert.deepEqual([mixed.pending,good.pending],[0,0]);
+  // The errors come before many other lines, the kept log no longer has them.
+  assert.deepEqual(numbers(broken),[1,1,0,0,false,0]);
+  assert(!broken.log.includes('Ignoring'));
+  assert.equal(broken.script_errors.length,2);
+  assert.match(broken.script_errors[0],/^res:\/\/test\/broken\/test_broken\.gd:4: Parse Error: .*nothing_here/);
+  assert.match(broken.script_errors[1],/^res:\/\/test\/broken\/test_other\.gd: ignored because/);
+  assert(!only_broken.ok&&only_broken.script_errors.length===1);
 }
 const suites=[
   ['gdUnit4',['mixed','good','orphan','crash','broken','empty'],(root,dir,o)=>runGdUnit(root,exe,dir,o),checkGdUnit],
-  ['gut',['mixed','good','empty'],(root,dir,o)=>runGut(root,exe,{test_dir:dir},o),checkGut],
+  ['gut',['mixed','good','empty','pending','broken','only_broken'],(root,dir,o)=>runGut(root,exe,{test_dir:dir},o),checkGut],
 ];
 const failed=(await Promise.allSettled(suites.map(async([name,dirs,run,check])=>{
   const addon=real(name);
