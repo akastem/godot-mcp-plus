@@ -1,0 +1,32 @@
+name: Bug report
+description: A command fails, hangs or returns a wrong result
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you asked for, what happened and what you expected. Name the command if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of doctor
+      description: Run `node build/index.js doctor "<project>"` in the folder of the server.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: System and MCP client
+      placeholder: Windows 11, Claude Code
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Errors from .godot/live-editor.log
+      description: Remove private data such as paths and names first.
+      render: text
