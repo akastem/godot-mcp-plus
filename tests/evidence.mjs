@@ -1,6 +1,7 @@
 // Usage: node tests/evidence.mjs coverage.json lab/results.json lighting/trace.json studio/trace.json shader/trace.json cli/results.json [writes.json]
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {catalog} from '../build/live.js';
 import {allTools} from 'godot-mcp-bridge/dist/tools/index.js';
 const traces=process.argv.slice(2).map(p=>JSON.parse(fs.readFileSync(p,'utf8')));
@@ -54,10 +55,12 @@ for(const name of ['catalog_groups','catalog_find','catalog_call']){
  other.push([name,'coverage #'+(pos+1)]);
 }
 cli.forEach(({name},i)=>other.push([name,'standalone #'+(i+1)]));
-const lines=['# Проверки Studio и Bridge в Godot 4.7.2','',
+const godot=spawnSync(process.env.GODOT_PATH,['--version'],{encoding:'utf8',windowsHide:true}).stdout.trim();
+assert(godot,'Set GODOT_PATH');
+const lines=['# Проверки команд в Godot '+godot,'',
  'В таблице указаны номер вызова в JSON (с единицы) и сценарий из tests. Учитываются вызовы с ответом MCP без ошибки транспорта. dry_run означает предварительную проверку, expected refusal — проверку отказа, running и started — промежуточный статус. Содержательные утверждения находятся в соответствующих тестах. Один вызов не проверяет все параметры.',
- ...(writes.length?['','В 30 строках write + reload подтверждает дополнительную запись на копии и проверку результата новым процессом Godot. См. [QA v9](docs/history/QA_V9.md).']:[]),
- '', '| Bridge | Studio | Набор и вызов |','|---|---|---|',...rows.map(r=>'| '+r.join(' | ')+' |'),''];
-lines.push('## Другие команды Studio','','| Studio | Набор и вызов |','|---|---|',...other.map(r=>'| '+r.join(' | ')+' |'),'');
+ ...(writes.length?['','В 30 строках write + reload подтверждает дополнительную запись на копии и проверку результата новым процессом Godot. Сценарий: tests/write_projects.mjs.']:[]),
+ '', '| Bridge | Команда | Набор и вызов |','|---|---|---|',...rows.map(r=>'| '+r.join(' | ')+' |'),''];
+lines.push('## Остальные команды','','| Команда | Набор и вызов |','|---|---|',...other.map(r=>'| '+r.join(' | ')+' |'),'');
 fs.writeFileSync('VERIFICATION.md',lines.join('\n'));
 

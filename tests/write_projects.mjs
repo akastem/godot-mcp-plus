@@ -1,6 +1,6 @@
 // Run from the repository root. Never launch Godot against the source directories.
 import fs from 'node:fs';
-import {resolve,join,basename} from 'node:path';
+import {resolve,join,basename,relative} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -24,8 +24,9 @@ async function project(name,source,scene,steps,verify){
  const untouched=[original,join(source,'project.godot'),join(source,name==='lighting'?'hall.gd':'scripts/combat_hud.gd')];
  const before=untouched.map(sha);
  fs.cpSync(source,root,{recursive:true,filter:p=>{
-   if(p===source)return true;
-   const top=p.slice(source.length+1).split(/[\\/]/)[0];
+   // Some Node versions pass extended-length paths to the filter.
+   const top=relative(source,p.replace(/^\\\\\?\\/,'')).split(/[\\/]/)[0];
+   if(!top)return true;
    if(top.startsWith('.')||fs.lstatSync(p).isSymbolicLink())return false;
    // gameplay references the exported GLBs under assets. The raw FBX animation
    // sources in npc*/player are offline authoring inputs, outside the game.
@@ -76,7 +77,7 @@ tile_set = SubResource("tiles")
     const r=await client.callTool({name:tool,arguments:args},undefined,{timeout:85000});
     let data;
     try{data=JSON.parse(r.content[0].text)}catch{data={error:r.content[0].text}}
-    if(r.isError)throw Error(key+' '+JSON.stringify(data).slice(0,320));
+    if(r.isError)throw Error(key+' '+JSON.stringify(data).slice(0,1200));
     return data;
  }
  async function apply(key,args){

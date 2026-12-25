@@ -2,10 +2,15 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {resolve,join} from 'node:path';
 import fs from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 const base=resolve('build/qa');
 fs.mkdirSync(base,{recursive:true});
+// Only 4.7.2 leaves two rows behind on removal. Other versions must need no cleanup.
+const version=spawnSync(process.env.GODOT_PATH,['--version'],{encoding:'utf8',windowsHide:true}).stdout.trim();
+const leaked=version.startsWith('4.7.2.')?2:0;
+console.log('GODOT',version);
 for(const cycles of process.argv.slice(2).map(Number)){
  const root=fs.mkdtempSync(join(base,'breakpoint-'+cycles+'-'));
  console.log('PROJECT',root);
@@ -40,7 +45,7 @@ for(const cycles of process.argv.slice(2).map(Number)){
         if(i)await call('debug_set_breakpoints',{path,lines:[line]});
         const r=await call('debug_set_breakpoints',{path,lines:[]});
         console.log('clear',i,r.cleanup??'baseline');
-        if(!process.env.EXPECT_BASELINE)assert.equal(r.cleanup.freed,2);
+        if(!process.env.EXPECT_BASELINE)assert.equal(r.cleanup.freed,leaked);
       }
       await call('debug_continue');
     }

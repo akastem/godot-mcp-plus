@@ -95,7 +95,7 @@ const client=new Client({name:'studio-coverage',version:'1'},{capabilities:{}});
 const history=[],errors=[];
 await client.connect(new StdioClientTransport({command:process.execPath,args:[resolve('build/index.js')],env:{...process.env},stderr:'pipe'}));
 async function call(t,a={},expect=false){
- const r=await client.callTool({name:t.startsWith('studio_')?t:'live_'+t,arguments:a},undefined,{timeout:t.startsWith('repro')||t==='run_smoke_test'?120000:30000});
+ const r=await client.callTool({name:t.startsWith('catalog_')?t:'live_'+t,arguments:a},undefined,{timeout:t.startsWith('repro')||t==='run_smoke_test'?120000:30000});
  const raw=r.content[0].text;
  let d;try{d=JSON.parse(raw)}catch{d={error:raw}}
  console.log(t,r.isError?'ERR':'OK',raw.slice(0,185));
