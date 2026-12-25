@@ -44,6 +44,7 @@ Do this before you export a release. If you only delete the folder or exclude it
 
 - The connection is a WebSocket on `127.0.0.1` with a random port. The keys are passed in the environment of the started processes.
 - An editor that is already open gets the keys in the one-time file `.godot/mcp-session.json`. It names one process, is valid for 30 seconds and is deleted after reading. When the server disconnects, the addon forgets the keys.
+- One client at a time works with an editor. If another client opens the same project, it takes the editor over. The first one gets it back with `live_open`.
 - In a normal start of the project the handlers are off.
 - `live_editor_eval`, `live_game_eval` and conditions such as in `live_await_condition` run GDScript with your user rights. Connect only clients you trust and open only projects you trust.
 
@@ -92,7 +93,7 @@ An example for `live_scenario_run` is in the [README](../README.md#play-and-chec
 ```
 
 - The answer has one picture of all views, and for each view its own full-size PNG, brightness, percentiles, `range`, `deviation`, `saturation`, draw calls and primitives. The numbers are explained in [Lighting](LIGHTING.md#in-the-running-game). `live_compare_screenshots` compares two of the PNG files.
-- `setup` runs once before the first view, `code` runs before its own view. Both are GDScript as in `live_game_eval`. What they change stays.
+- `setup` runs once before the first view, `code` runs before its own view. Both are GDScript as in `live_game_eval`. What they change stays. They cannot wait for timers, tweens or animations, because game time stands still. Do that before with `live_game_eval`.
 - Game time stands still, so scripts, physics and particles show the same moment in every view. Shaders with `TIME` and nodes with `PROCESS_MODE_ALWAYS` do not stop. `camera_overridden` marks a view in which something else moved the camera.
 - Things that follow the camera in a script stay where they are. Move them in `code`.
 - `settle_frames` is the number of rendered frames before each picture. Raise it for global illumination or auto exposure.

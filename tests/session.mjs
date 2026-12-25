@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import {join,resolve} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
-import {engineVersion,otherVersion} from '../build/version.js';
+import {engineVersion,otherVersion,tooOld} from '../build/version.js';
 fs.mkdirSync('build/qa',{recursive:true});
 const root=fs.mkdtempSync(resolve('build/qa','session-'));
 fs.cpSync('tests/fixture',root,{recursive:true});
@@ -36,6 +36,7 @@ const runs=pid=>{try{process.kill(pid,0);return true;}catch{return false;}};
 let closed=false;
 try{
   const engine=engineVersion(process.env.GODOT_PATH).match(/^\d+\.\d+/)[0];
+  assert.deepEqual(['3.6.1','4.4.1.stable','4.5.stable','4.10.stable',null].map(tooOld),[true,true,false,false,false]);
   assert.deepEqual(otherVersion('config/features=PackedStringArray("Forward Plus", "4.1")\n','4.8.stable'),{project:'4.1',engine:'4.8'});
   for(const text of ['config/features=PackedStringArray("4.8", "C#")','config/features=PackedStringArray("Mobile")',''])assert.equal(otherVersion(text,'4.8.1.stable'),null);
 

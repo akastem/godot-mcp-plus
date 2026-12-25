@@ -71,13 +71,17 @@ func run(owner: Node, args: Dictionary) -> Dictionary:
 func _collect(views: Array, snippets: Array, pose: Transform3D, fov: float, path: String, settle: int) -> String:
 	var job := Job.new()
 	if snippets[0]:
-		await snippets[0]._mcp_eval(tree, null)
+		var problem := await job.finish(tree, "setup", snippets[0]._mcp_eval.bind(tree, null))
+		if not problem.is_empty():
+			return problem
 	for i in views.size():
 		if job.over(i, views.size(), "view"):
 			return Job.CANCELLED
 		var view: Dictionary = views[i]
 		if snippets[i + 1]:
-			await snippets[i + 1]._mcp_eval(tree, null)
+			var problem := await job.finish(tree, "code of view %d" % (i + 1), snippets[i + 1]._mcp_eval.bind(tree, null))
+			if not problem.is_empty():
+				return problem
 		var wanted := pose
 		if camera:
 			if not is_instance_valid(camera) or not camera.is_inside_tree():
@@ -98,7 +102,7 @@ func _collect(views: Array, snippets: Array, pose: Transform3D, fov: float, path
 			if job.over():
 				return Job.CANCELLED
 			await RenderingServer.frame_post_draw
-		var image := tree.root.get_texture().get_image()
+		var image := Picture.grab(tree.root)
 		if image == null or image.is_empty():
 			return "The viewport returned no image"
 		image.convert(Image.FORMAT_RGB8)

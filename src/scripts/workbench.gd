@@ -210,6 +210,11 @@ func dispatch(method: String, args: Dictionary, execute: Callable) -> Dictionary
 	if key == "run_scene":
 		plugin.game_args = PackedStringArray()
 		OS.set_environment("GODOT_MCP_FROZEN","")
+	if key == "stop_scene":
+		# The end of the old game would also stop one that starts too early.
+		var gone := Time.get_ticks_msec() + 3000
+		while Time.get_ticks_msec() < gone and plugin._debugger_watch and plugin._debugger_watch.get_sessions().any(func(s): return s.is_active()):
+			await get_tree().process_frame
 	if write:
 		history.after(ticket,{"result":result} if result.get("ok",false) else result)
 	if result.get("ok",false) and (key == "open_in_godot" or result.get("live_editor_scene",false)):

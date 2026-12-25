@@ -213,7 +213,8 @@ export function installWorkbench(dir,patch) {
     '\t\t\t'+job+'.cancel_waiting(self, gone)',
     '\t\t"ping":\n'].join('\n'));
   patch(join(dir,'mcp_client.gd'),'\t\t"ping":\n','\t\t"tool_cancel":\n\t\t\t'+job+'.stopped[str(message.get(&"id", ""))] = true\n\t\t"ping":\n');
-  patch(runtime,'\t\t\targs.erase("__proof")','\t\t\targs.erase("__proof")\n\t\t\t'+job+'.current = rid\n\t\t\t'+job+'.send = _send');
+  patch(runtime,'func _send(msg: Dictionary) -> void:','func _send(msg: Dictionary) -> void:\n\tif msg.get("type") == "tool_result":\n\t\t'+job+'.rest(str(msg.get("id", "")))');
+  patch(runtime,'\t\t\targs.erase("__proof")','\t\t\targs.erase("__proof")\n\t\t\t'+job+'.wake(rid, tool_name)\n\t\t\t'+job+'.current = rid\n\t\t\t'+job+'.send = _send');
   patch(join(dir,'mcp_client.gd'),'\t\t\targs.erase("__proof")','\t\t\targs.erase("__proof")\n\t\t\t'+job+'.current = request_id\n\t\t\t'+job+'.send = _send_message');
   // Smoke tests and bug replays wait for a process, a C# build for one of its own.
   const waits=job+'.child != null and '+job+'.child.over()';

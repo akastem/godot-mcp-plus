@@ -44,9 +44,6 @@ func run(runtime: Node, args: Dictionary) -> Dictionary:
 	while true:
 		if job.over(-1 if args.has("quiet") else done, limit):
 			problem = Job.CANCELLED
-			for at: int in inputs:
-				if at >= done:
-					Job.release(runtime, inputs[at])
 			break
 		if until:
 			if args.has("node_path") and not is_instance_valid(node):
@@ -67,6 +64,9 @@ func run(runtime: Node, args: Dictionary) -> Dictionary:
 			Input.flush_buffered_events()
 		await tick
 		done += 1
+	for at: int in inputs:
+		if at >= done:
+			Job.release(runtime, inputs[at])
 	if freeze:
 		# The game may have paused itself. The next step gives that state back.
 		runtime.set_meta(GAME_PAUSED, tree.paused)

@@ -173,6 +173,15 @@ func rollback():
 		if obj.get(entry[1])!=entry[2]:complete=false
 	return complete
 
+# The scene file keeps changes inside an instance only if its children are editable.
+func foreign(n):
+	while n!=root and n.owner!=root:
+		if not n.owner:return "%s is created by a script and not part of the scene file."%n.name
+		if not root.is_editable_instance(n.owner):
+			return "%s belongs to the instanced scene %s. A change here would be lost on save. Edit that scene, or turn on Editable Children for %s."%[n.name,n.owner.scene_file_path,n.owner.name]
+		n=n.owner
+	return ""
+
 func apply(a,preview):
 	var changes=a.get("changes",[])
 	if not changes is Array or changes.is_empty() or changes.size()>64:return {"error":"Expected 1..64 targets"}
@@ -182,6 +191,9 @@ func apply(a,preview):
 			return {"error":"Expected properties object"}
 		var obj=target(change)
 		if not obj:return {"error":"Unknown target","target":change}
+		if history:
+			var problem=foreign(lookup(str(change.get("node_path","."))))
+			if problem:return {"error":problem}
 		if history and obj is Resource and not obj.resource_path.is_empty() and not obj.resource_path.begins_with(root.scene_file_path+"::"):
 			return {"error":"External resource. Make it local to this scene before editing."}
 		var available=fields(obj)
@@ -246,7 +258,7 @@ func profile(a):
 
 func meter(a):
 	await RenderingServer.frame_post_draw
-	var img=tree.root.get_texture().get_image()
+	var img=Picture.grab(tree.root)
 	if not img or img.is_empty():return {"error":"No frame"}
 	var w=img.get_width()
 	var h=img.get_height()

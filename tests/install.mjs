@@ -30,7 +30,7 @@ try{
   const dir=join(root,'addons/godot_mcp'),sum=createHash('sha256');
   const files=fs.readdirSync(dir,{recursive:true}).map(f=>f.replaceAll('\\','/')).filter(f=>fs.statSync(join(dir,f)).isFile()).sort();
   for(const f of files)sum.update(f+'\n'+fs.readFileSync(join(dir,f),'utf8').replaceAll('\r\n','\n'));
-  assert.equal(sum.digest('hex'),'b5132776de835ba3832e8da251bce06189690edbab2404c9471fd687efc611a5','The addon changed. Raise marker in src/live.js, add the hashes of the old files to src/shipped.js and update this digest');
+  assert.equal(sum.digest('hex'),'44f4a7b78eb3c60fbe6d9fe0be34e6d8ddd2e8c12348776ed0df2d4a631626a8','The addon changed. Raise marker in src/live.js, add the hashes of the old files to src/shipped.js and update this digest');
   blocked(1);
   fs.writeFileSync(join(root,'a'),'1');
   move(join(root,'a'),join(root,'b'));
@@ -118,6 +118,9 @@ try{
   assert.equal(text(),others);
   ensureAddon(game,true);
   fs.writeFileSync(settings,text().replace('*res://addons/godot_mcp/runtime/mcp_runtime.gd','*'+uid));
+  // Such a project opens as it is, it only has to point at our file.
+  assert.equal(ensureAddon(game,false),undefined);
+  assert(text().includes('*'+uid));
   removeAddon(game);
   assert.equal(text(),others);
   // Another addon in the folder and another autoload of the same name are not ours.

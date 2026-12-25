@@ -62,7 +62,7 @@ func execute(t:SceneTree,op:String,a:Dictionary):
         if not Rect2(Vector2.ZERO,Vector2(size)).has_point(p):return {"error":"Outside viewport"}
         await RenderingServer.frame_post_draw
         var hits=cast_ray(p+Vector2(.5,.5),true)
-        return {"pixel":a.pixel,"display":encode(vp.get_texture().get_image().get_pixelv(Vector2i(p))),"hits":hits.slice(0,8),"truncated":truncated,"basis":"source_triangles"}
+        return {"pixel":a.pixel,"display":encode(Picture.grab(vp).get_pixelv(Vector2i(p))),"hits":hits.slice(0,8),"truncated":truncated,"basis":"source_triangles"}
     var stride=int(a.get("stride",maxi(1,ceili(sqrt(rect.get_area()/576.)))))
     if ceili(float(rect.size.x)/stride)*ceili(float(rect.size.y)/stride)*candidates.size()>1000000:return {"error":"Increase stride or restrict paths"}
     var suspects=[]
@@ -324,7 +324,7 @@ func metrics(all,op,a):
 
 func capture(rect):
     await RenderingServer.frame_post_draw
-    var frame=vp.get_texture().get_image()
+    var frame=Picture.grab(vp)
     if not frame or not Rect2i(Vector2i.ZERO,frame.get_size()).encloses(rect):return null
     return frame.get_region(rect)
 

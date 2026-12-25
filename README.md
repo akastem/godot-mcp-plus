@@ -52,7 +52,7 @@ A smaller server may suit you better if you only need to edit scenes and run the
 
 ## Install
 
-You need [Node.js](https://nodejs.org) 18.19 or newer and [Godot](https://godotengine.org/download) 4.
+You need [Node.js](https://nodejs.org) 18.19 or newer and [Godot](https://godotengine.org/download) 4.5 or newer.
 
 ```sh
 git clone https://github.com/akastem/godot-mcp-plus.git

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {VERSION,engineVersion,otherVersion} from './version.js';
+import {VERSION,engineVersion,otherVersion,tooOld} from './version.js';
 import {addonState,openEditor,ensureAddon,removeAddon} from './live.js';
 
 const entry=join(dirname(fileURLToPath(import.meta.url)),'index.js').replaceAll('\\','/');
@@ -17,8 +17,8 @@ export function inspect(exe,projectPath){
   const godot=exe?engineVersion(exe):null;
   const [major,minor]=(godot??'').split('.').map(Number);
   add('server',true,'godot-mcp-plus '+VERSION+', Node '+process.versions.node);
-  add('godot',!!godot&&major===4,godot?godot+' at '+exe:'Cannot run '+(exe||'Godot'),'Set GODOT_PATH to a Godot 4 executable');
-  if(godot&&major===4&&minor<7)add('godot_version',false,'Tested on 4.7.2 and 4.8','Some commands report that they need a newer Godot');
+  add('godot',!!godot&&major===4&&!tooOld(godot),godot?godot+' at '+exe:'Cannot run '+(exe||'Godot'),'Set GODOT_PATH to Godot 4.5 or newer');
+  if(godot&&major===4&&!tooOld(godot)&&minor<7)add('godot_version',false,'Tested on 4.7.2 and 4.8','Some commands report that they need a newer Godot');
   if(!projectPath)return {ok:checks.every(c=>c.ok),checks};
   const config=join(projectPath,'project.godot');
   const text=fs.existsSync(config)?fs.readFileSync(config,'utf8'):'';

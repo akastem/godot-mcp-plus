@@ -8,12 +8,15 @@ const GAP := 4
 const MAX_FRAMES := 1200
 const Job := preload("res://addons/godot_mcp/runtime/job.gd")
 const Step := preload("res://addons/godot_mcp/runtime/step.gd")
+const Picture := preload("res://addons/godot_mcp/runtime/picture.gd")
 
 var runtime: Node
 var cells: Array[Image] = []
 var pictures: Array[Dictionary] = []
 var columns := 1
 var cell := Vector2i.ZERO
+## Input up to this frame was sent.
+var played := 0
 
 func run(owner: Node, args: Dictionary) -> Dictionary:
 	runtime = owner
@@ -35,7 +38,9 @@ func run(owner: Node, args: Dictionary) -> Dictionary:
 		await Step.new().run(runtime, {"frames": 0, "freeze": true})
 	var problem := await _collect(count, every, inputs, args.get("roi", []))
 	var sheet: Image = null
-	if problem.is_empty():
+	if not problem.is_empty():
+		Job.release(runtime, inputs.filter(func(item): return int(item.get("at_frame", 0)) >= played))
+	else:
 		sheet = await _join(range(count).map(func(i): return str(i * every)))
 	if not was_frozen:
 		await Step.new().run(runtime, {"frames": 0, "freeze": false})
@@ -58,12 +63,11 @@ func _collect(count: int, every: int, inputs: Array, roi: Array) -> String:
 				if at >= 0 and at < every:
 					part.append({"at_frame": at, "event": item.event})
 			var stepped: Dictionary = await Step.new().run(runtime, {"frames": every, "freeze": true, "sequence": part, "quiet": true})
+			played = first + every
 			if stepped.has("error"):
-				if job.over():
-					Job.release(runtime, inputs.filter(func(item): return int(item.get("at_frame", 0)) >= first + every))
 				return str(stepped.error)
 		await RenderingServer.frame_post_draw
-		var image := runtime.get_viewport().get_texture().get_image()
+		var image := Picture.grab(runtime.get_viewport())
 		if image == null or image.is_empty():
 			return "The viewport returned no image"
 		if i == 0:

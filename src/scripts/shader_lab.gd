@@ -68,7 +68,7 @@ func primitive(mat,shape):
     return vp
 
 func capture(vp,reference):
-    var img = vp.get_texture().get_image()
+    var img = Picture.grab(vp)
     if not img or img.is_empty(): return {"error":"Missing image"}
     var dir = "res://.godot/live-frames/"
     DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))

@@ -73,13 +73,11 @@ func run(runtime: Node, args: Dictionary) -> Dictionary:
 	var actions := []
 	var passed := until.is_empty()
 	var problem := ""
+	var sent := -1
 	for k in range(int(args.frames)):
 		frame = k
 		if job.over(k, int(args.frames)):
 			problem = Job.CANCELLED
-			for at: int in inputs:
-				if at >= k:
-					Job.release(runtime, inputs[at])
 			break
 		if k == 0 and args.has("click"):
 			var click: Dictionary = runtime._click_control_runtime({"text":args.click,"exact":true})
@@ -87,12 +85,14 @@ func run(runtime: Node, args: Dictionary) -> Dictionary:
 				problem = click.error
 				break
 			actions.append({"frame":k,"click":click.node_path})
+		sent = k
 		for item in inputs.get(k,[]):
 			runtime._send_input(item)
 			actions.append(item)
 		await runtime.get_tree().process_frame
 		if not is_instance_valid(target):
-			return {"error":"Watched node was freed", "frame":frame}
+			problem = "Watched node was freed at frame %d" % k
+			break
 		var row := {}
 		for key: String in args.get("properties",[]):
 			row[key] = target.get_indexed(NodePath(key))
@@ -103,8 +103,12 @@ func run(runtime: Node, args: Dictionary) -> Dictionary:
 		if until.has("property") and matches(row[until.property],until.equals):
 			passed = true
 			break
-	for sig in connections:
-		target.disconnect(sig,connections[sig])
+	for at: int in inputs:
+		if at > sent:
+			Job.release(runtime, inputs[at])
+	if is_instance_valid(target):
+		for sig in connections:
+			target.disconnect(sig,connections[sig])
 	if not problem.is_empty():
 		return {"error":problem}
 	return {"passed":passed,"actions":actions,"signals":events,"samples":samples,"truncated":overflow}

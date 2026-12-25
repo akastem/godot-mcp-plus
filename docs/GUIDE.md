@@ -73,7 +73,9 @@ Use a separate copy of the project for smoke tests, input recordings and bulk ed
 | Repeat player movement in this run, or keep a bug as a file | `live_player_record`, `live_repro_record` |
 | Save the game state, or project files | `live_game_checkpoint`, `live_checkpoint_create` |
 
-`cli_` commands keep inherited scenes, scene instances and UIDs. `cli_create_scene`, and `cli_save_scene` with `newPath`, replace an existing scene only with `overwrite:true`. `cli_add_node` leaves the scene unchanged if a property does not exist or its value does not fit. `cli_get_debug_output` also works after the game has ended and then shows its `exitCode`.
+`cli_` commands keep inherited scenes, scene instances and UIDs. `cli_create_scene`, and `cli_save_scene` with `newPath`, replace an existing scene only with `overwrite:true`. `cli_add_node` leaves the scene unchanged if a property does not exist or its value does not fit. `cli_get_debug_output` also works after the game has ended and then shows its `exitCode`. It returns the end of the output, `limit` sets how much, and `omitted` says that older text was left out.
+
+These commands do not write a scene that would lose data, for example because one of its scripts does not compile, and name the reason. `cli_update_project_uids` skips such scenes and lists them. In a project that was never opened, open it once in the editor first or run `godot --headless --import`. `cli_export_mesh_library` replaces only a mesh library.
 
 Some commands of godot-mcp-bridge were merged or got clearer names. The old names still work in `catalog_call`:
 
@@ -140,7 +142,8 @@ The game reads them with `OS.get_cmdline_user_args()`. Godot 4.5 and older need 
 
 Checked with gdUnit4 6.2.3 and GUT 9.7.1 on Godot 4.8. Good to know:
 
-- If one test file does not compile, gdUnit4 runs none of them. The answer lists `script_errors` with file and line.
+- If one test file does not compile, gdUnit4 runs none of them and GUT leaves out this one. The answer lists `script_errors`, and `all_passed` is false.
+- For GUT `pending` counts the tests that are pending or assert nothing. They are no failures.
 - Tests run without a window, so `InputEvent` does not reach the game. Check input with `live_run_scene` and `live_send_input`.
 - `warning` means that the tests passed but left orphan nodes.
 - When two strings differ, gdUnit4 may merge them in its message: `a < b` instead of the expected `other` is reported as `othera < b`.

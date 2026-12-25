@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Job=preload("res://addons/godot_mcp/runtime/job.gd")
+const Picture=preload("res://addons/godot_mcp/runtime/picture.gd")
 
 class Recorder extends Node:
     var events=[]
@@ -13,7 +14,9 @@ class Recorder extends Node:
         if e is InputEventKey and not e.echo:
             events.append({"at_frame":frame,"key":OS.get_keycode_string(e.physical_keycode if e.physical_keycode else e.keycode),"pressed":e.pressed})
         if e is InputEventMouseMotion:
-            events.append({"at_frame":frame,"relative":[e.relative.x,e.relative.y]})
+            # Godot has divided it by the stretch of the window, and does so again in a replay.
+            var moved=e.relative*get_window().get_final_transform().get_scale()
+            events.append({"at_frame":frame,"relative":[moved.x,moved.y]})
 
 static var snapshots={}
 static var records={}
@@ -133,6 +136,7 @@ func send(e):
     if e.has("relative"):
         event=InputEventMouseMotion.new()
         event.relative=Vector2(e.relative[0],e.relative[1])
+        event.screen_relative=event.relative
     else:
         event=InputEventKey.new()
         event.keycode=OS.find_keycode_from_string(e.key)
@@ -208,6 +212,7 @@ func scrub(a):
     var time=player.current_animation_position if old else 0.
     var speed=player.get_playing_speed()
     if not old and a.get("restore",true):return {"error":"Assign initial clip first or pass restore=false"}
+    var saved=animated(player,player.get_animation(key))
     player.play(key,0.)
     player.seek(pos,true,true)
     player.pause()
@@ -215,13 +220,48 @@ func scrub(a):
     var report={"clip":key,"time":pos,"restored":false}
     if not is_instance_valid(player):return {"error":"Player removed"}
     var file="res://.godot/studio/pose-"+str(Time.get_ticks_usec())+".png"
-    if tree.root.get_texture().get_image().save_png(file)==OK:report.image=file
+    if Picture.grab(tree.root).save_png(file)==OK:report.image=file
     if a.get("restore",true):
         player.play(old,0.,speed/player.speed_scale if was and player.speed_scale!=0 else 1.)
         player.seek(time,true,true)
         if not was:player.pause()
-        report.restored=player.assigned_animation==old
+        # The previous clip may not touch everything that this one has moved.
+        for row in saved:
+            if is_instance_valid(row[0]):row[0].set_indexed(row[1],row[2])
+        report.restored=player.assigned_animation==old and saved.all(func(row):return is_instance_valid(row[0]) and same(row[0].get_indexed(row[1]),row[2]))
     return report
+
+func same(x,y):
+    return x.is_equal_approx(y) if x is Vector2 or x is Vector3 or x is Vector4 or x is Quaternion or x is Color else is_equal_approx(x,y) if x is float else x==y
+
+# Object, property and value for everything the tracks of a clip change.
+func animated(player,clip):
+    var rows=[]
+    var base=player.get_node_or_null(player.root_node)
+    if not base:return rows
+    for i in clip.get_track_count():
+        var path=clip.track_get_path(i)
+        var found=base.get_node_and_resource(path)
+        var n=found[0]
+        if not n:continue
+        var key=str(path.get_concatenated_subnames())
+        var kind=clip.track_get_type(i)
+        var property:=""
+        match kind:
+            Animation.TYPE_VALUE,Animation.TYPE_BEZIER:
+                if found[1]:n=found[1]
+                property=str(found[2])
+            Animation.TYPE_POSITION_3D,Animation.TYPE_ROTATION_3D,Animation.TYPE_SCALE_3D:
+                property={Animation.TYPE_POSITION_3D:"position",Animation.TYPE_ROTATION_3D:"rotation",Animation.TYPE_SCALE_3D:"scale"}[kind]
+                if n is Skeleton3D and key:
+                    if n.find_bone(key)<0:continue
+                    property="bones/%d/%s"%[n.find_bone(key),property]
+                elif property=="rotation":property="quaternion"
+            Animation.TYPE_BLEND_SHAPE:property="blend_shapes/"+key
+        if property.is_empty():continue
+        var at=NodePath(property) if property.begins_with(":") else NodePath(":"+property)
+        rows.append([n,at,n.get_indexed(at)])
+    return rows
 
 func track(op,a):
     if a.get("adapter",false):

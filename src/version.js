@@ -3,6 +3,11 @@ import {spawnSync} from 'node:child_process';
 export const VERSION=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 // Names used before the project was renamed keep working.
 export const setting=name=>process.env['GODOT_PLUS_'+name]??process.env['GODOT_STUDIO_'+name];
+// The addon needs the class Logger, which came with 4.5.
+export const tooOld=engine=>{
+  const [major,minor]=(engine??'').split('.').map(Number);
+  return major>0&&(major<4||major===4&&minor<5);
+};
 export function engineVersion(exe){
   const r=spawnSync(exe,['--version'],{encoding:'utf8',windowsHide:true,timeout:15000});
   return r.status===0?r.stdout.trim():null;

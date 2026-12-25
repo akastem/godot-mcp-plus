@@ -13,7 +13,7 @@ const file=p=>join(root,p);
 fs.writeFileSync(file('project.godot'),fs.readFileSync(file('project.godot'),'utf8').replace('Live Bridge Test','UI Check Test'));
 fs.writeFileSync(file('ui.gd'),`extends Control
 func _enter_tree():
-	for row in [["ru", "Настройки управления", "Продолжить игру"], ["en", "Controls", "Resume"]]:
+	for row in [["de", "Steuerung anpassen", "Spiel fortsetzen"], ["en", "Controls", "Resume"]]:
 		var t := Translation.new()
 		t.locale = row[0]
 		t.add_message("CONTROLS", row[1])
@@ -87,17 +87,17 @@ try{
   // Without stretching the screen is the layout.
   await stretch('w.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED');
   const before=await state();
-  const shot=await raw('ui_check',{sizes:['1280x720','1000x600'],locales:['en','ru']});
+  const shot=await raw('ui_check',{sizes:['1280x720','1000x600'],locales:['en','de']});
   assert(!shot.error,shot.text);
   let r=JSON.parse(shot.text);
   console.log(JSON.stringify(brief(r),null,1));
   assert.deepEqual(brief(r),[
     'covered|Under|Over|all',
-    'out_of_panel|Frame/Out|Frame|1280x720 ru|1000x600 ru',
-    'over_the_edge|Edge||1000x600 en|1000x600 ru',
-    'overlap|A|B|1280x720 ru|1000x600 ru',
-    'text_cut|Cut||1280x720 ru|1000x600 ru',
-    'text_cut|Short||1280x720 ru|1000x600 ru',
+    'out_of_panel|Frame/Out|Frame|1280x720 de|1000x600 de',
+    'over_the_edge|Edge||1000x600 en|1000x600 de',
+    'overlap|A|B|1280x720 de|1000x600 de',
+    'text_cut|Cut||1280x720 de|1000x600 de',
+    'text_cut|Short||1280x720 de|1000x600 de',
     'text_cut|Lines||all'].sort());
   assert.deepEqual([r.passed,r.checked,r.always_off_screen],[false,4,['/root/UI/Parked','/root/UI/World/Tag']]);
   const known=brief(r);
@@ -108,7 +108,7 @@ try{
 
   // Only one part, only one language, nothing wrong: no picture.
   r=await call('ui_check',{node_path:'/root/UI/Fine',sizes:['1280x720']});
-  assert.deepEqual([r.passed,r.issues,r.resource_path,r.locales],[true,[],undefined,['en','ru']]);
+  assert.deepEqual([r.passed,r.issues,r.resource_path,r.locales],[true,[],undefined,['de','en']]);
   // Longer texts without a translation.
   r=await call('ui_check',{node_path:'/root/UI/Short',sizes:['1280x720'],locales:['en','pseudo']});
   assert.deepEqual(brief(r),['text_cut|Short||1280x720 pseudo']);
@@ -135,7 +135,7 @@ try{
   await stretch('w.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED\nw.content_scale_size = Vector2i(800, 450)');
   // What one can see through hides nothing: a shader, a frame, a button without a picture. A closed picture does.
   const cover=code=>evaluate('var l: Node = tree.root.get_node_or_null("Cover")\nif l:\n\tl.free()\nvar layer := CanvasLayer.new()\nlayer.name = "Cover"\nlayer.layer = 50\ntree.root.add_child(layer)\n'+code+'\nc.set_anchors_preset(Control.PRESET_FULL_RECT)\nlayer.add_child(c)\nreturn "1"');
-  const both={sizes:['1280x720','1000x600'],locales:['en','ru'],return_base64:false};
+  const both={sizes:['1280x720','1000x600'],locales:['en','de'],return_base64:false};
   const picture=(edge,middle)=>'var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)\nimg.fill(Color(0, 0, 0, '+edge+'))\nimg.fill_rect(Rect2i(8, 8, 48, 48), Color(0, 0, 0, '+middle+'))\n';
   for(const [name,code,hides] of [
     ['shader','var s := Shader.new()\ns.code = "shader_type canvas_item; void fragment() { COLOR.a = 0.1; }"\nvar c := ColorRect.new()\nc.material = ShaderMaterial.new()\nc.material.shader = s'],
@@ -169,7 +169,7 @@ try{
   await call('step_frames',{frames:1,freeze:true});
   r=await call('ui_check',{});
   assert(r.checked>=4&&r.issues.length);
-  for(const [args,why] of [[{locales:['de']},/No translation for de.*en, ru/],[{node_path:'/root/None'},/Node not found/],[{sizes:['big']},/pattern/],
+  for(const [args,why] of [[{locales:['fr']},/No translation for fr.*de, en|No translation for fr.*en, de/],[{node_path:'/root/None'},/Node not found/],[{sizes:['big']},/pattern/],
     [{sizes:['1280x720'],locales:[]},/fewer/]])await refuse(args,why);
   const plan=await call('review_run',{steps:[{tool:'ui_check',args:{sizes:['1280x720']}}]});
   assert.equal(plan.passed,false);

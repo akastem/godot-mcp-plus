@@ -61,6 +61,8 @@ build/               Compiled output, generated
 | `node tests/script_profile.mjs` | Script profiler against functions of known cost |
 | `node tests/cancel.mjs` | Progress and cancellation of commands in the game |
 | `node tests/jobs.mjs` | The same for tests, exports and smoke tests, no process left behind |
+| `node tests/patience.mjs` | Very slow, hanging and rarely drawing games: long measurements, time limits, stopping |
+| `node tests/results.mjs` | Answers against reality: colors with 2D HDR, edits inside instances, held keys, restored poses, stretched windows, two clients |
 | `node tests/steps.mjs` | Frozen start, exact steps, C# build |
 | `node tests/attach.mjs` | Joining an open editor, installing into it, doctor, removal |
 | `node tests/standalone.mjs build/qa` | Commands without an open editor |

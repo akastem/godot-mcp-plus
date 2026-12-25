@@ -1,6 +1,17 @@
 extends RefCounted
 ## What a rendered picture says about itself: its real size and its light.
 
+## The picture as the screen shows it. With 2D HDR the texture holds linear light.
+static func grab(viewport: Viewport) -> Image:
+	var image := viewport.get_texture().get_image()
+	if image and not image.is_empty() and viewport.use_hdr_2d:
+		# Before 4.8 the conversion may know only this format.
+		if Engine.get_version_info().hex < 0x040800:
+			image.convert(Image.FORMAT_RGBA8)
+		image.linear_to_srgb()
+		image.convert(Image.FORMAT_RGBA8)
+	return image
+
 ## Pixels the graphics card renders, the same as in a screenshot. The size that
 ## ViewportTexture reports is multiplied by the stretch factor of the window.
 static func size(viewport: Viewport) -> Vector2i:

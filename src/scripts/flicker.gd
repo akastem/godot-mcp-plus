@@ -106,7 +106,7 @@ func measure(tree:SceneTree,a:Dictionary,controlled,yaw:float):
 		var frame_sum=0.
 		var dark=0
 		var bright=0
-		var img=vp.get_texture().get_image()
+		var img=preload("res://addons/godot_mcp/runtime/picture.gd").grab(vp)
 		if not img or img.get_size()!=size or img.is_empty():return {"error":"Viewport unavailable or resized"}
 		if camera!=vp.get_camera_3d():return {"error":"Active camera changed"}
 		if moving and (not is_instance_valid(camera) or Vector2i(vp.get_visible_rect().size)!=size):
