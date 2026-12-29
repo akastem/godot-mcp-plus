@@ -8,7 +8,8 @@
  */
 
 import { fileURLToPath } from 'url';
-import { VERSION, engineVersion, otherVersion } from './version.js';
+import { VERSION, engineVersion, otherVersion, tooOld } from './version.js';
+import { godotCandidates } from './setup.js';
 import { publication } from './catalog.js';
 import { catalog, callLive } from './live.js';
 import { headless, stopAll } from './headless.js';
@@ -328,10 +329,10 @@ class GodotServer {
   /**
    * Run a terminal command instead of the MCP server
    */
-  async command(name: string, project?: string) {
+  async command(name: string, target?: string) {
     await this.detectGodotPath();
     const { cli } = await import('./doctor.js');
-    process.exit(cli(name, this.godotPath ?? undefined, project && resolve(project)));
+    process.exit(cli(name, this.godotPath ?? undefined, target && name !== 'connect' ? resolve(target) : target));
   }
 
   /**
@@ -361,44 +362,21 @@ class GodotServer {
     const osPlatform = process.platform;
     this.logDebug(`Auto-detecting Godot path for platform: ${osPlatform}`);
 
-    const possiblePaths: string[] = [
-      'godot', // Check if 'godot' is in PATH first
-    ];
-
-    // Add platform-specific paths
-    if (osPlatform === 'darwin') {
-      possiblePaths.push(
-        '/Applications/Godot.app/Contents/MacOS/Godot',
-        '/Applications/Godot_4.app/Contents/MacOS/Godot',
-        `${process.env.HOME}/Applications/Godot.app/Contents/MacOS/Godot`,
-        `${process.env.HOME}/Applications/Godot_4.app/Contents/MacOS/Godot`,
-        `${process.env.HOME}/Library/Application Support/Steam/steamapps/common/Godot Engine/Godot.app/Contents/MacOS/Godot`
-      );
-    } else if (osPlatform === 'win32') {
-      possiblePaths.push(
-        'C:\\Program Files\\Godot\\Godot.exe',
-        'C:\\Program Files (x86)\\Godot\\Godot.exe',
-        'C:\\Program Files\\Godot_4\\Godot.exe',
-        'C:\\Program Files (x86)\\Godot_4\\Godot.exe',
-        `${process.env.USERPROFILE}\\Godot\\Godot.exe`
-      );
-    } else if (osPlatform === 'linux') {
-      possiblePaths.push(
-        '/usr/bin/godot',
-        '/usr/local/bin/godot',
-        '/snap/bin/godot',
-        `${process.env.HOME}/.local/bin/godot`
-      );
-    }
-
-    // Try each possible path
-    for (const path of possiblePaths) {
-      const normalizedPath = normalize(path);
-      if (await this.isValidGodotPath(normalizedPath)) {
-        this.godotPath = normalizedPath;
-        this.logDebug(`Found Godot at: ${normalizedPath}`);
-        return;
+    // The first one that runs and is new enough, otherwise the first one that runs.
+    let old: string | null = null;
+    for (const path of godotCandidates()) {
+      if (!await this.isValidGodotPath(path)) continue;
+      if (tooOld(await this.version(path))) {
+        old ??= path;
+        continue;
       }
+      this.godotPath = path;
+      this.logDebug(`Found Godot at: ${path}`);
+      return;
+    }
+    if (old) {
+      this.godotPath = old;
+      return;
     }
 
     // If we get here, we couldn't find Godot
@@ -2138,11 +2116,11 @@ class GodotServer {
   }
 }
 
-// Create and run the server, or answer `doctor [project]`, `setup [project]` and `remove <project>`
+// Create and run the server, or answer `doctor [project]`, `setup [project]`, `connect <client>` and `remove <project>`
 const server = new GodotServer();
-const [command, project] = process.argv.slice(2);
-const start = ['doctor', 'setup', 'remove'].includes(command)
-  ? server.command(command, project)
+const [command, target] = process.argv.slice(2);
+const start = ['doctor', 'setup', 'connect', 'remove'].includes(command)
+  ? server.command(command, target)
   : server.run();
 start.catch((error: unknown) => {
   const errorMessage = error instanceof Error ? error.message : 'Unknown error';

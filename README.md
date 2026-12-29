@@ -7,6 +7,22 @@
 
 An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant work in Godot 4 the way a developer does: edit scenes in the open editor, run the game, press keys, look at the picture, stop on breakpoints, measure and check the result.
 
+**Quick install.** Copy this text and give it to your AI assistant, it will do the rest:
+
+```text
+Install the Godot MCP server for me: https://github.com/akastem/godot-mcp-plus
+
+Read https://raw.githubusercontent.com/akastem/godot-mcp-plus/main/README.md
+and follow the sections "Install" and "Connect your client":
+1. Check Node.js and find my Godot. If one is missing or too old, ask me before you install anything.
+2. Clone the repository into a permanent folder outside my game projects and run npm ci there.
+3. Run doctor. If it does not find my Godot, set GODOT_PATH and run it again.
+4. Connect the server to the client you are running in. Keep my other MCP servers and settings.
+5. Tell me what you changed and whether I need to restart the client.
+```
+
+The assistant needs access to the terminal. To do it by hand, see [Install](#install).
+
 ![Before, after and the difference, saved by live_scenario_run](docs/images/scenario.png)
 
 *One `live_scenario_run` call on the test scene: press the right arrow, take both pictures, mark the pixels that changed and check that `moves` became 1.*
@@ -62,9 +78,23 @@ npm ci
 
 `npm ci` also builds the server. It works the same way on Windows, macOS and Linux.
 
+### Connect with one command
+
+```sh
+node build/index.js connect claude-code
+```
+
+Instead of `claude-code` you can write `codex`, `cursor`, `claude-desktop`, `windsurf` or `gemini`. Then restart the client and go on to the [first run](#first-run).
+
+The command finds Godot and adds the server to the settings of the client. Your other servers stay. If the settings are a JSON file, it keeps a backup next to it. If there is already another server named `godot`, it changes nothing and says so.
+
+The rest of this section is for other clients and for a Godot that was not found.
+
 ### Find your Godot
 
-The server needs the full path to the Godot executable in `GODOT_PATH`:
+The server looks for Godot in `PATH`, in the usual folders for programs, in folders that start with `Godot` in your home folder and on the system drive, and in Steam. It takes the newest stable version. It does not look in `Downloads`.
+
+To choose another one, set `GODOT_PATH` to the full path of the executable before `connect`, `setup` or `doctor`:
 
 | System | Usual path |
 |---|---|
@@ -76,7 +106,7 @@ On Linux make a downloaded file executable first: `chmod +x <file>`.
 
 ### Get ready-made settings
 
-`setup` prints the connection commands with your real paths, so you can copy them:
+`setup` changes nothing in your clients. It prints the connection commands with your real paths, so you can copy them:
 
 ```sh
 # macOS, Linux
@@ -88,11 +118,9 @@ GODOT_PATH="/path/to/godot" node build/index.js setup
 $env:GODOT_PATH = "C:/path/to/godot_console.exe"; node build/index.js setup
 ```
 
-Without `GODOT_PATH` it looks for Godot in `PATH` and in the usual folders.
-
 ## Connect your client
 
-Replace `/path/to/godot` and `/path/to/godot-mcp-plus` with your full paths. On Windows they start with a drive, for example `C:/Tools/godot-mcp-plus`. Write them with forward slashes, a single `\` breaks JSON and TOML.
+[One command](#connect-with-one-command) does this for six clients. To do it by hand, replace `/path/to/godot` and `/path/to/godot-mcp-plus` with your full paths. On Windows they start with a drive, for example `C:/Tools/godot-mcp-plus`. Write them with forward slashes, a single `\` breaks JSON and TOML.
 
 ### Claude Code
 

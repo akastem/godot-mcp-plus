@@ -43,6 +43,7 @@
     "build/gut.js",
     "build/headless.js",
     "build/progress.js",
+    "build/setup.js",
     "build/shipped.js",
     "build/scripts",
     "build/BRIDGE-LICENSE.txt",
@@ -54,7 +55,7 @@
   "scripts": {
     "build": "tsc && node scripts/build.js",
     "audit": "npm run build && node tests/catalog.mjs --write",
-    "test": "npm run build && node tests/catalog.mjs && node tests/batch.mjs && node tests/compact.mjs && node tests/install.mjs",
+    "test": "npm run build && node tests/catalog.mjs && node tests/batch.mjs && node tests/compact.mjs && node tests/install.mjs && node tests/setup.mjs",
     "test:writes": "node tests/write_projects.mjs",
     "test:frameworks": "node scripts/frameworks.js && node tests/frameworks.mjs --real",
     "test:leaks": "node tests/debug_cleanup.mjs 0 1 4 20",

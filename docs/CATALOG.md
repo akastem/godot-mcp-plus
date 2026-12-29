@@ -244,20 +244,20 @@ All 231 commands of the bridge and where they are handled. Decision: default = i
 
 | Command | Group | Source | Description |
 | --- | --- | --- | --- |
-| cli_launch_editor | cli | src/index.ts#L997 | Does not use the open editor. Launch the Godot editor for a project, without a connection to it |
-| cli_run_project | cli | src/index.ts#L1100 | Does not use the open editor. Run a project and capture its output |
-| cli_get_debug_output | cli | src/index.ts#L1201 | Does not use the open editor. Get the output and errors of the project started by cli_run_project, also after it ended |
-| cli_stop_project | cli | src/index.ts#L1230 | Does not use the open editor. Stop the project started by cli_run_project |
-| cli_get_godot_version | cli | src/index.ts#L1267 | Does not use the open editor. Get the installed Godot version |
-| cli_list_projects | cli | src/index.ts#L1308 | Does not use the open editor. List Godot projects in a directory |
-| cli_get_project_info | cli | src/index.ts#L1422 | Does not use the open editor. Retrieve metadata about a Godot project |
-| cli_create_scene | cli | src/index.ts#L1521 | Does not use the open editor. Create a new scene file |
-| cli_add_node | cli | src/index.ts#L1586 | Does not use the open editor. Add a node to a saved scene file |
-| cli_load_sprite | cli | src/index.ts#L1675 | Does not use the open editor. Give a Sprite2D in a saved scene file a texture |
-| cli_export_mesh_library | cli | src/index.ts#L1761 | Does not use the open editor. Export a scene as a MeshLibrary resource |
-| cli_save_scene | cli | src/index.ts#L1842 | Does not use the open editor. Save a scene file again or, with newPath, as a copy |
-| cli_get_uid | cli | src/index.ts#L1924 | Does not use the open editor. Get the UID of a file in a project (Godot 4.4+) |
-| cli_update_project_uids | cli | src/index.ts#L2015 | Does not use the open editor. Update UID references in a Godot project by resaving resources (for Godot 4.4+) |
+| cli_launch_editor | cli | src/index.ts#L975 | Does not use the open editor. Launch the Godot editor for a project, without a connection to it |
+| cli_run_project | cli | src/index.ts#L1078 | Does not use the open editor. Run a project and capture its output |
+| cli_get_debug_output | cli | src/index.ts#L1179 | Does not use the open editor. Get the output and errors of the project started by cli_run_project, also after it ended |
+| cli_stop_project | cli | src/index.ts#L1208 | Does not use the open editor. Stop the project started by cli_run_project |
+| cli_get_godot_version | cli | src/index.ts#L1245 | Does not use the open editor. Get the installed Godot version |
+| cli_list_projects | cli | src/index.ts#L1286 | Does not use the open editor. List Godot projects in a directory |
+| cli_get_project_info | cli | src/index.ts#L1400 | Does not use the open editor. Retrieve metadata about a Godot project |
+| cli_create_scene | cli | src/index.ts#L1499 | Does not use the open editor. Create a new scene file |
+| cli_add_node | cli | src/index.ts#L1564 | Does not use the open editor. Add a node to a saved scene file |
+| cli_load_sprite | cli | src/index.ts#L1653 | Does not use the open editor. Give a Sprite2D in a saved scene file a texture |
+| cli_export_mesh_library | cli | src/index.ts#L1739 | Does not use the open editor. Export a scene as a MeshLibrary resource |
+| cli_save_scene | cli | src/index.ts#L1820 | Does not use the open editor. Save a scene file again or, with newPath, as a copy |
+| cli_get_uid | cli | src/index.ts#L1902 | Does not use the open editor. Get the UID of a file in a project (Godot 4.4+) |
+| cli_update_project_uids | cli | src/index.ts#L1993 | Does not use the open editor. Update UID references in a Godot project by resaving resources (for Godot 4.4+) |
 | catalog_groups | catalog | src/catalog.js#L264 | List the groups of commands, or add groups to your list for this session with enable, for example performance, lighting or animation. disable removes them, all means every group, reset restores the first list. |
 | catalog_find | catalog | src/catalog.js#L265 | Search all commands, also the many outside your list, by a few words or by group. Search here before you write a script of your own |
 | catalog_call | catalog | src/catalog.js#L266 | Run any command found by catalog_find, also one outside your list. args follow its input schema |

@@ -4,6 +4,7 @@ import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {VERSION,engineVersion,otherVersion,tooOld} from './version.js';
+import {connect,clients} from './setup.js';
 import {addonState,openEditor,ensureAddon,removeAddon} from './live.js';
 
 const entry=join(dirname(fileURLToPath(import.meta.url)),'index.js').replaceAll('\\','/');
@@ -65,13 +66,26 @@ export function cli(command,exe,project){
     if(fs.existsSync(join(root,'.godot_mcp')))console.log('Your recordings and checkpoints stay in '+join(root,'.godot_mcp'));
     return 0;
   }
+  const usable=()=>{
+    const version=exe?engineVersion(exe):null;
+    if(!version||tooOld(version))throw Error((version?'Godot '+version+' is too old':'Cannot find Godot')+'. Set GODOT_PATH to Godot 4.5 or newer');
+  };
+  if(command==='connect'){
+    if(clients.includes(project))usable();
+    console.log(connect(project,exe,entry));
+    console.log('Godot: '+exe);
+    console.log('Restart the client, then ask it to open your project in Godot.');
+    return 0;
+  }
   if(project){
     if(openEditor(project))throw Error('Close the editor of this project first');
     const backup=ensureAddon(fs.realpathSync(project),true);
     console.log(backup?'Addon installed. Backup of project.godot: '+backup:'Addon is already installed.');
   }
+  usable();
   const path=(exe??'').replaceAll('\\','/');
-  console.log(['','Claude Code:','claude mcp add godot -s user -e "GODOT_PATH='+path+'" -- node "'+entry+'"',
+  console.log(['','Connect a client with one command:','node "'+entry+'" connect <'+clients.join('|')+'>',
+    '','Or by hand.','','Claude Code:','claude mcp add godot -s user -e "GODOT_PATH='+path+'" -- node "'+entry+'"',
     '','Codex:','codex mcp add godot --env "GODOT_PATH='+path+'" -- node "'+entry+'"',
     '','Other clients:',JSON.stringify({mcpServers:{godot:{command:'node',args:[entry],env:{GODOT_PATH:path}}}},null,2)].join('\n'));
   return 0;
