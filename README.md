@@ -10,15 +10,10 @@ An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant work 
 **Quick install.** Copy this text and give it to your AI assistant, it will do the rest:
 
 ```text
-Install the Godot MCP server for me: https://github.com/akastem/godot-mcp-plus
-
-Read https://raw.githubusercontent.com/akastem/godot-mcp-plus/main/README.md
-and follow the sections "Install" and "Connect your client":
-1. Check Node.js and find my Godot. If one is missing or too old, ask me before you install anything.
-2. Clone the repository into a permanent folder outside my game projects and run npm ci there.
-3. Run doctor. If it does not find my Godot, set GODOT_PATH and run it again.
-4. Connect the server to the client you are running in. Keep my other MCP servers and settings.
-5. Tell me what you changed and whether I need to restart the client.
+Install this Godot MCP server for me and connect it to the client you are running in:
+https://github.com/akastem/godot-mcp-plus#install
+Clone it into a permanent folder outside my game projects.
+Ask me before you install Node.js or Godot.
 ```
 
 The assistant needs access to the terminal. To do it by hand, see [Install](#install).
@@ -74,104 +69,48 @@ You need [Node.js](https://nodejs.org) 18.19 or newer and [Godot](https://godote
 git clone https://github.com/akastem/godot-mcp-plus.git
 cd godot-mcp-plus
 npm ci
-```
-
-`npm ci` also builds the server. It works the same way on Windows, macOS and Linux.
-
-### Connect with one command
-
-```sh
 node build/index.js connect claude-code
 ```
 
 Instead of `claude-code` you can write `codex`, `cursor`, `claude-desktop`, `windsurf` or `gemini`. Then restart the client and go on to the [first run](#first-run).
 
-The command finds Godot and adds the server to the settings of the client. Your other servers stay. If the settings are a JSON file, it keeps a backup next to it. If there is already another server named `godot`, it changes nothing and says so.
+`connect` finds Godot and adds the server to the settings of the client. Your other servers stay, and a JSON file gets a backup next to it. If another server is already named `godot`, it changes nothing and says so.
 
-The rest of this section is for other clients and for a Godot that was not found.
+<details>
+<summary><b>Godot was not found, or you want another version</b></summary>
 
-### Find your Godot
+The server looks in `PATH`, in the usual folders for programs, in folders that start with `Godot` in your home folder and on the system drive, and in Steam. It takes the newest stable version. It does not look in `Downloads`.
 
-The server looks for Godot in `PATH`, in the usual folders for programs, in folders that start with `Godot` in your home folder and on the system drive, and in Steam. It takes the newest stable version. It does not look in `Downloads`.
+To choose a Godot yourself, set `GODOT_PATH` to the full path of the executable and run `connect` again:
 
-To choose another one, set `GODOT_PATH` to the full path of the executable before `connect`, `setup` or `doctor`:
+```sh
+# macOS, Linux
+GODOT_PATH="/path/to/godot" node build/index.js connect claude-code
+```
+
+```powershell
+# Windows PowerShell
+$env:GODOT_PATH = "C:/path/to/godot_console.exe"; node build/index.js connect claude-code
+```
 
 | System | Usual path |
 |---|---|
 | Windows | `C:/Godot/Godot_v4.8-stable_win64_console.exe`, the file with `_console` in its name |
 | macOS | `/Applications/Godot.app/Contents/MacOS/Godot` |
-| Linux | `/home/you/Godot/Godot_v4.8-stable_linux.x86_64`, or the output of `which godot` if you installed a package |
+| Linux | `/home/you/Godot/Godot_v4.8-stable_linux.x86_64` |
 
 On Linux make a downloaded file executable first: `chmod +x <file>`.
 
-### Get ready-made settings
+If the client is already connected with another path, change `GODOT_PATH` in its settings, or remove the server `godot` there and run `connect` again.
 
-`setup` changes nothing in your clients. It prints the connection commands with your real paths, so you can copy them:
+</details>
 
-```sh
-# macOS, Linux
-GODOT_PATH="/path/to/godot" node build/index.js setup
-```
+<details>
+<summary><b>VS Code, Zed, OpenCode, Cline and other clients</b></summary>
 
-```powershell
-# Windows PowerShell
-$env:GODOT_PATH = "C:/path/to/godot_console.exe"; node build/index.js setup
-```
+`node build/index.js setup` prints the settings with your real paths and changes nothing. Most clients, Cline among them, read the JSON under "Other clients" as it is.
 
-## Connect your client
-
-[One command](#connect-with-one-command) does this for six clients. To do it by hand, replace `/path/to/godot` and `/path/to/godot-mcp-plus` with your full paths. On Windows they start with a drive, for example `C:/Tools/godot-mcp-plus`. Write them with forward slashes, a single `\` breaks JSON and TOML.
-
-### Claude Code
-
-```sh
-claude mcp add godot -s user -e "GODOT_PATH=/path/to/godot" -- node "/path/to/godot-mcp-plus/build/index.js"
-```
-
-### Codex
-
-```sh
-codex mcp add godot --env "GODOT_PATH=/path/to/godot" -- node "/path/to/godot-mcp-plus/build/index.js"
-```
-
-Or in `~/.codex/config.toml`:
-
-```toml
-[mcp_servers.godot]
-command = "node"
-args = ["/path/to/godot-mcp-plus/build/index.js"]
-env = { GODOT_PATH = "/path/to/godot" }
-```
-
-### Cursor, Claude Desktop, Windsurf, Cline, Gemini CLI
-
-They all read the same JSON:
-
-```json
-{
-  "mcpServers": {
-    "godot": {
-      "command": "node",
-      "args": ["/path/to/godot-mcp-plus/build/index.js"],
-      "env": { "GODOT_PATH": "/path/to/godot" }
-    }
-  }
-}
-```
-
-| Client | Where to put it |
-|---|---|
-| Cursor | `~/.cursor/mcp.json`, or `.cursor/mcp.json` in the project |
-| Claude Desktop | Settings → Developer → Edit Config |
-| Windsurf | Open the MCP config file from the Cascade settings |
-| Cline | MCP Servers → Configure |
-| Gemini CLI | `~/.gemini/settings.json` |
-
-`~` is your home folder, on Windows `C:/Users/<you>`.
-
-### VS Code
-
-Create `.vscode/mcp.json` in the project. The top key here is `servers`:
+VS Code reads `.vscode/mcp.json` in the project. The top key here is `servers`:
 
 ```json
 {
@@ -186,9 +125,7 @@ Create `.vscode/mcp.json` in the project. The top key here is `servers`:
 }
 ```
 
-### Zed
-
-In `settings.json`:
+In Zed the top key in `settings.json` is `context_servers`:
 
 ```json
 {
@@ -202,15 +139,15 @@ In `settings.json`:
 }
 ```
 
-### OpenCode
+OpenCode has a command:
 
 ```sh
 opencode mcp add godot --env "GODOT_PATH=/path/to/godot" -- node "/path/to/godot-mcp-plus/build/index.js"
 ```
 
-Any other client that starts stdio servers works too: the command is `node <path>/build/index.js`.
+Write paths with forward slashes, also on Windows: a single `\` breaks JSON. If a desktop client cannot find `node`, put the full path to Node.js in `command`. `which node` prints it on macOS and Linux, `where.exe node` on Windows.
 
-If a desktop client says that it cannot find `node`, put the full path to Node.js in `command`. `which node` prints it on macOS and Linux, `where.exe node` on Windows. This often happens on macOS when Node.js comes from a version manager.
+</details>
 
 ## First run
 
