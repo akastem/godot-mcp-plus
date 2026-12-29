@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import {join,delimiter,dirname} from 'node:path';
 import assert from 'node:assert/strict';
-import {godotCandidates,connect,clients} from '../build/setup.js';
+import {godotCandidates,connect,clients,launch,typed} from '../build/setup.js';
+import {VERSION} from '../build/version.js';
 const root=fs.mkdtempSync(join(os.tmpdir(),'setup-')),home=join(root,'home'),bin=join(root,'bin');
 const put=(file,text='',mode=0o755)=>{fs.mkdirSync(dirname(file),{recursive:true});fs.writeFileSync(file,text,{mode});return file;};
 const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
@@ -64,33 +65,77 @@ try{
   connect('claude-desktop',exe,entry,place);
   assert.deepEqual(read(packaged),{mcpServers:{godot}});
   assert.throws(()=>connect(undefined,exe,entry,place),new RegExp(clients.join(', ')));
-  assert.throws(()=>connect('cursor',exe,'/home/me/.npm/_npx/1/node_modules/godot-mcp-plus/build/index.js',place),/temporary/);
 
-  // Clients with a command. The stand-in keeps the arguments of `mcp add` and shows them on `mcp get`.
-  const state=join(root,'state.json');
+  // Clients with a command. The stand-ins answer like the real ones: Codex hides values
+  // without --json. npx fails on demand and notes what it was asked for.
+  const state=join(root,'state.json'),asked=join(root,'npx.json');
   const script=put(join(root,'client.mjs'),`import fs from 'node:fs';
-const args=process.argv.slice(2),state=${JSON.stringify(state)};
+const [name,...args]=process.argv.slice(2),state=${JSON.stringify(state)};
+if(name==='npx'){fs.writeFileSync(${JSON.stringify(asked)},JSON.stringify([...args,process.env.GODOT_PATH]));process.exit(process.env.NPX_FAILS?1:0);}
 if(args[1]==='add')fs.writeFileSync(state,JSON.stringify(args));
-if(args[1]==='get'){if(!fs.existsSync(state))process.exit(1);const text=fs.readFileSync(state,'utf8');console.log(process.env.HIDES&&!args.includes('--json')?text.replace(/GODOT_PATH=[^"]*/,'GODOT_PATH=*****'):text);}
+if(args[1]==='remove')fs.rmSync(state);
+if(args[1]==='get'){
+  if(!fs.existsSync(state))process.exit(1);
+  const saved=JSON.parse(fs.readFileSync(state,'utf8')),end=saved.indexOf('--');
+  const env=saved.slice(0,end).filter(a=>/^\\w+=/.test(a)),[command,...rest]=saved.slice(end+1);
+  if(name==='claude')console.log('godot:\\n  Scope: '+(process.env.SCOPE||'User config')+'\\n  Command: '+command+'\\n  Args: '+rest.join(' ')+'\\n  Environment:\\n'+env.map(e=>'    '+e).join('\\n')+'\\n\\nTo remove this server, run: x=1');
+  else if(args.includes('--json'))console.log(JSON.stringify({name:'godot',enabled:true,startup_timeout_sec:process.env.TIMEOUT?30:null,transport:{command,args:rest,env:Object.fromEntries(env.map(e=>e.split('=')))}}));
+  else console.log(rest.join(' ')+' GODOT_PATH=*****');
+}
 `);
-  for(const name of ['claude','codex'])
-    if(process.platform==='win32')put(join(bin,name+'.cmd'),'@"'+process.execPath+'" "'+script+'" %*\r\n');
-    else put(join(bin,name),'#!/bin/sh\nexec "'+process.execPath+'" "'+script+'" "$@"\n');
-  const path=process.env.PATH;
+  for(const name of ['claude','codex','npx'])
+    if(process.platform==='win32')put(join(bin,name+'.cmd'),'@"'+process.execPath+'" "'+script+'" '+name+' %*\r\n');
+    else put(join(bin,name),'#!/bin/sh\nexec "'+process.execPath+'" "'+script+'" '+name+' "$@"\n');
+  const path=process.env.PATH,cached='/home/me/.npm/_npx/1/node_modules/godot-mcp-plus/build/index.js',spec='godot-mcp-plus@'+VERSION;
   process.env.PATH=bin+delimiter+path;
   try{
     const spaced='C:\\Program Files\\Godot & Co\\godot.exe';
     for(const [client,option] of [['claude-code','-e'],['codex','--env']]){
       fs.rmSync(state,{force:true});
-      process.env.HIDES=client==='codex'?'1':'';
       assert.equal(connect(client,spaced,entry),'Connected.');
       const args=read(state);
       assert.equal(args[args.indexOf(option)+1],'GODOT_PATH=C:/Program Files/Godot & Co/godot.exe');
       assert.deepEqual(args.slice(-3),['--','node',godot.args[0]]);
       assert.match(connect(client,spaced,entry),/Already/);
-      assert.throws(()=>connect(client,exe,entry),/other settings/);
-      assert.deepEqual(read(state),args);
+      // From npx the client gets the package and not the path in the cache. The rest stays.
+      put(state,JSON.stringify([...args.slice(0,-3),option,'GODOT_PLUS_CATALOG=compact',...args.slice(-3)]));
+      assert.equal(connect(client,exe,cached),'Updated.');
+      const next=read(state),start=launch(cached);
+      assert.deepEqual(next.slice(next.indexOf('--')+1),start);
+      assert.deepEqual(next.filter(a=>/^GODOT_/.test(a)),['GODOT_PATH=C:/Godot/godot.exe','GODOT_PLUS_CATALOG=compact']);
+      assert.deepEqual(read(asked),['-y',spec,'doctor','C:/Godot/godot.exe']);
+      assert.match(connect(client,exe,cached),/Already/);
+      // What a new entry would lose is refused, like a server of somebody else.
+      process.env.SCOPE='Project config';process.env.TIMEOUT='1';
+      assert.throws(()=>connect(client,exe,entry),/for one project|startup_timeout_sec/);
+      delete process.env.SCOPE;delete process.env.TIMEOUT;
+      assert.deepEqual(read(state),next);
+      const foreign=['mcp','add','godot','--','npx','another'];
+      put(state,JSON.stringify(foreign));
+      assert.throws(()=>connect(client,exe,entry),/another server/);
+      assert.deepEqual(read(state),foreign);
     }
-  }finally{process.env.PATH=path;delete process.env.HIDES;}
+    assert.deepEqual(launch(cached,'win32'),['cmd','/c','npx','-y',spec]);
+    assert.deepEqual(launch(cached,'linux'),['npx','-y',spec]);
+    assert.equal(typed(cached),'npx -y '+spec);
+    put(file,JSON.stringify({mcpServers:{godot}}));
+    connect('cursor',exe,cached,place);
+    assert.deepEqual(read(file).mcpServers.godot,{...godot,command:'cmd',args:['/c','npx','-y',spec]});
+    connect('cursor',exe,entry,place);
+    assert.deepEqual(read(file).mcpServers.godot,godot);
+    // A program with a window on macOS needs PATH for npx, without the folders npx adds itself.
+    const mac=join(home,'Library/Application Support/Claude/claude_desktop_config.json');
+    put(join(bin,'npx'));
+    fs.mkdirSync(dirname(mac),{recursive:true});
+    connect('claude-desktop',exe,cached,{platform:'darwin',home,env:{PATH:[join(root,'_npx/1/node_modules/.bin'),bin].join(delimiter)}});
+    assert.deepEqual(read(mac).mcpServers.godot,{command:join(bin,'npx'),args:['-y',spec],env:{GODOT_PATH:'C:/Godot/godot.exe',PATH:bin}});
+    // A package that does not start changes nothing.
+    process.env.NPX_FAILS='1';
+    const before=fs.readFileSync(file,'utf8');
+    if(process.platform==='win32')fs.rmSync(join(bin,'npx'));
+    else put(join(bin,'npx'),'#!/bin/sh\nexit 1\n');
+    assert.throws(()=>connect('cursor',exe,cached,place),/does not start/);
+    assert.equal(fs.readFileSync(file,'utf8'),before);
+  }finally{process.env.PATH=path;}
   console.log('SETUP PASS');
 }finally{fs.rmSync(root,{recursive:true,force:true});}

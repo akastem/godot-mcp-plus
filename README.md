@@ -12,7 +12,6 @@ An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant work 
 ```text
 Install this Godot MCP server for me and connect it to the client you are running in:
 https://github.com/akastem/godot-mcp-plus#install
-Clone it into a permanent folder outside my game projects.
 Ask me before you install Node.js or Godot.
 ```
 
@@ -66,15 +65,14 @@ A smaller server may suit you better if you only need to edit scenes and run the
 You need [Node.js](https://nodejs.org) 18.19 or newer and [Godot](https://godotengine.org/download) 4.5 or newer.
 
 ```sh
-git clone https://github.com/akastem/godot-mcp-plus.git
-cd godot-mcp-plus
-npm ci
-node build/index.js connect claude-code
+npx -y godot-mcp-plus@latest connect claude-code
 ```
 
 Instead of `claude-code` you can write `codex`, `cursor`, `claude-desktop`, `windsurf` or `gemini`. Then restart the client and go on to the [first run](#first-run).
 
 `connect` finds Godot and adds the server to the settings of the client. Your other servers stay, and a JSON file gets a backup next to it. If another server is already named `godot`, it changes nothing and says so.
+
+To update, run the same command again. The client keeps the version it was connected with until then.
 
 <details>
 <summary><b>Godot was not found, or you want another version</b></summary>
@@ -85,12 +83,12 @@ To choose a Godot yourself, set `GODOT_PATH` to the full path of the executable 
 
 ```sh
 # macOS, Linux
-GODOT_PATH="/path/to/godot" node build/index.js connect claude-code
+GODOT_PATH="/path/to/godot" npx -y godot-mcp-plus@latest connect claude-code
 ```
 
 ```powershell
 # Windows PowerShell
-$env:GODOT_PATH = "C:/path/to/godot_console.exe"; node build/index.js connect claude-code
+$env:GODOT_PATH = "C:/path/to/godot_console.exe"; npx -y godot-mcp-plus@latest connect claude-code
 ```
 
 | System | Usual path |
@@ -101,14 +99,18 @@ $env:GODOT_PATH = "C:/path/to/godot_console.exe"; node build/index.js connect cl
 
 On Linux make a downloaded file executable first: `chmod +x <file>`.
 
-If the client is already connected with another path, change `GODOT_PATH` in its settings, or remove the server `godot` there and run `connect` again.
-
 </details>
 
 <details>
 <summary><b>VS Code, Zed, OpenCode, Cline and other clients</b></summary>
 
-`node build/index.js setup` prints the settings with your real paths and changes nothing. Most clients, Cline among them, read the JSON under "Other clients" as it is.
+This prints the settings for your computer and changes nothing:
+
+```sh
+npx -y godot-mcp-plus@latest setup
+```
+
+Most clients, Cline among them, read the JSON under "Other clients" as it is. In the examples below replace `/path/to/godot`. On Windows some clients cannot start `npx`: then write `cmd` as the command and put `/c` and `npx` in front of the arguments, as `setup` prints it.
 
 VS Code reads `.vscode/mcp.json` in the project. The top key here is `servers`:
 
@@ -117,8 +119,8 @@ VS Code reads `.vscode/mcp.json` in the project. The top key here is `servers`:
   "servers": {
     "godot": {
       "type": "stdio",
-      "command": "node",
-      "args": ["/path/to/godot-mcp-plus/build/index.js"],
+      "command": "npx",
+      "args": ["-y", "godot-mcp-plus"],
       "env": { "GODOT_PATH": "/path/to/godot" }
     }
   }
@@ -131,8 +133,8 @@ In Zed the top key in `settings.json` is `context_servers`:
 {
   "context_servers": {
     "godot": {
-      "command": "node",
-      "args": ["/path/to/godot-mcp-plus/build/index.js"],
+      "command": "npx",
+      "args": ["-y", "godot-mcp-plus"],
       "env": { "GODOT_PATH": "/path/to/godot" }
     }
   }
@@ -142,10 +144,24 @@ In Zed the top key in `settings.json` is `context_servers`:
 OpenCode has a command:
 
 ```sh
-opencode mcp add godot --env "GODOT_PATH=/path/to/godot" -- node "/path/to/godot-mcp-plus/build/index.js"
+opencode mcp add godot --env "GODOT_PATH=/path/to/godot" -- npx -y godot-mcp-plus
 ```
 
-Write paths with forward slashes, also on Windows: a single `\` breaks JSON. If a desktop client cannot find `node`, put the full path to Node.js in `command`. `which node` prints it on macOS and Linux, `where.exe node` on Windows.
+Write paths with forward slashes, also on Windows: a single `\` breaks JSON. If a desktop client cannot find `npx`, put its full path in `command`. `which npx` prints it on macOS and Linux.
+
+</details>
+
+<details>
+<summary><b>From the source code</b></summary>
+
+```sh
+git clone https://github.com/akastem/godot-mcp-plus.git
+cd godot-mcp-plus
+npm ci
+node build/index.js connect claude-code
+```
+
+The client then starts this folder, so keep it where it is.
 
 </details>
 
@@ -160,7 +176,7 @@ It calls `live_open` with `install: true`. This copies the addon to `addons/godo
 If something does not work, check the setup:
 
 ```sh
-node build/index.js doctor "/path/to/my-game"
+npx -y godot-mcp-plus@latest doctor "/path/to/my-game"
 ```
 
 It checks Godot, the addon, the open editor and .NET, and says what to fix.
@@ -256,7 +272,7 @@ The server runs on your computer and does what you could do in Godot yourself. T
 
 - open only projects you trust and keep them in version control
 - connect only clients you trust
-- before you export a release, [remove the addon](docs/LIVE.md#updating-and-removing): `node build/index.js remove "/path/to/my-game"`
+- before you export a release, [remove the addon](docs/LIVE.md#updating-and-removing): `npx -y godot-mcp-plus@latest remove "/path/to/my-game"`
 
 The editor, the game and the server talk over `127.0.0.1` on a random port with one-time keys. In a normal start of your project the addon stays passive.
 

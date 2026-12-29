@@ -30,10 +30,10 @@ Godot writes its version into `project.godot` as soon as its editor opens a proj
 
 After an update of the server call `live_open` with `install:true` once. Only unchanged files of known versions are replaced, the old ones are kept in `.godot`. If you edited a file of the addon, the update stops.
 
-To remove the addon, close the editor and run this in the folder of the server:
+To remove the addon, close the editor and run:
 
 ```sh
-node build/index.js remove "/path/to/my-game"
+npx -y godot-mcp-plus@latest remove "/path/to/my-game"
 ```
 
 It takes the plugin and the `MCPRuntime` autoload out of `project.godot` and leaves all other settings as they are. The files of the addon move to `.godot/live-removed-*`, so your own edits in them are not lost. Recordings and checkpoints in `.godot_mcp` stay.

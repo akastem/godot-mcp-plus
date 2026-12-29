@@ -13,7 +13,7 @@ body:
     id: doctor
     attributes:
       label: Output of doctor
-      description: Run `node build/index.js doctor "<project>"` in the folder of the server.
+      description: Run `npx -y godot-mcp-plus@latest doctor "<project>"`.
       render: text
     validations:
       required: true

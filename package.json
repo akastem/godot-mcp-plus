@@ -1,6 +1,6 @@
 {
   "name": "godot-mcp-plus",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "MCP server for Godot 4: control the open editor and the running game, debug, profile, inspect rendering and run repeatable tests.",
   "keywords": [
     "godot",
@@ -25,7 +25,7 @@
   },
   "type": "module",
   "bin": {
-    "godot-mcp-plus": "./build/index.js"
+    "godot-mcp-plus": "build/index.js"
   },
   "files": [
     "build/index.js",

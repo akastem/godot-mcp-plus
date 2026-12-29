@@ -4,7 +4,7 @@ import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {VERSION,engineVersion,otherVersion,tooOld} from './version.js';
-import {connect,clients} from './setup.js';
+import {connect,clients,launch,typed} from './setup.js';
 import {addonState,openEditor,ensureAddon,removeAddon} from './live.js';
 
 const entry=join(dirname(fileURLToPath(import.meta.url)),'index.js').replaceAll('\\','/');
@@ -32,7 +32,7 @@ export function inspect(exe,projectPath){
   const install=pid?'Close the editor, then call live_open with install=true':'Call live_open with install=true';
   add('addon',addon.state==='current',{current:'Installed',outdated:'Older version '+addon.version,missing:'Not installed',foreign:'addons/godot_mcp belongs to another server'}[addon.state],
     addon.state==='foreign'?'Move addons/godot_mcp away first, nothing is overwritten':install);
-  const remove='node "'+entry+'" remove "'+projectPath.replaceAll('\\','/')+'"';
+  const remove=typed(entry)+' remove "'+projectPath.replaceAll('\\','/')+'"';
   if(addon.state==='missing'&&addon.traces)add('addon_traces',false,'project.godot still loads the deleted addon, the game reports errors at start','Run '+remove+', or install the addon again');
   if(addon.state!=='missing'&&addon.traces&&fs.existsSync(join(projectPath,'export_presets.cfg')))
     add('export',true,'Before you export a release run '+remove);
@@ -83,10 +83,11 @@ export function cli(command,exe,project){
     console.log(backup?'Addon installed. Backup of project.godot: '+backup:'Addon is already installed.');
   }
   usable();
-  const path=(exe??'').replaceAll('\\','/');
-  console.log(['','Connect a client with one command:','node "'+entry+'" connect <'+clients.join('|')+'>',
-    '','Or by hand.','','Claude Code:','claude mcp add godot -s user -e "GODOT_PATH='+path+'" -- node "'+entry+'"',
-    '','Codex:','codex mcp add godot --env "GODOT_PATH='+path+'" -- node "'+entry+'"',
-    '','Other clients:',JSON.stringify({mcpServers:{godot:{command:'node',args:[entry],env:{GODOT_PATH:path}}}},null,2)].join('\n'));
+  const path=(exe??'').replaceAll('\\','/'),[start,...args]=launch(entry);
+  const line=[start,...args.map(a=>/[\\/]/.test(a)&&a!=='/c'?'"'+a+'"':a)].join(' ');
+  console.log(['','Connect a client with one command:',typed(entry)+' connect <'+clients.join('|')+'>',
+    '','Or by hand.','','Claude Code:','claude mcp add godot -s user -e "GODOT_PATH='+path+'" -- '+line,
+    '','Codex:','codex mcp add godot --env "GODOT_PATH='+path+'" -- '+line,
+    '','Other clients:',JSON.stringify({mcpServers:{godot:{command:start,args,env:{GODOT_PATH:path}}}},null,2)].join('\n'));
   return 0;
 }

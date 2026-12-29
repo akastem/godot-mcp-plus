@@ -7,7 +7,7 @@ Bug reports, ideas and pull requests are welcome.
 Open an [issue](https://github.com/akastem/godot-mcp-plus/issues) with:
 
 - what you asked for, what happened and what you expected
-- the output of `node build/index.js doctor <project>`
+- the output of `npx -y godot-mcp-plus@latest doctor <project>`
 - your system, Godot version and MCP client
 - errors from `.godot/live-editor.log` in the project, without private data
 
@@ -96,6 +96,13 @@ First check whether an existing command can take a new parameter. If not:
 Names say what happens: area and action (`live_scene_search`, `live_flicker_measure`) or, like the commands of the bridge, action and object (`live_set_mesh`). Avoid a bare noun such as `live_flicker`. `live_` is for the open editor and the running game, `cli_` for a separate Godot process.
 
 Published names keep working. When you rename or merge a command, leave the old name as an alias.
+
+## Releasing
+
+1. `npm version <version> --no-git-tag-version`. A number that was published once cannot be used again.
+2. `npm test`, then `npm publish --dry-run`. A warning about `bin` means that `npx` will not start the package.
+3. Push and wait for the tests on three systems.
+4. `npm publish`, then tag the commit and write the release notes.
 
 ## Pull requests
 
