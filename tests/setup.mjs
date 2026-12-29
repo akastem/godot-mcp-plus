@@ -125,7 +125,8 @@ if(args[1]==='get'){
     assert.deepEqual(read(file).mcpServers.godot,godot);
     // A program with a window on macOS needs PATH for npx, without the folders npx adds itself.
     const mac=join(home,'Library/Application Support/Claude/claude_desktop_config.json');
-    put(join(bin,'npx'));
+    // On Windows the stand-in is npx.cmd, here only the name of the file counts.
+    if(process.platform==='win32')put(join(bin,'npx'));
     fs.mkdirSync(dirname(mac),{recursive:true});
     connect('claude-desktop',exe,cached,{platform:'darwin',home,env:{PATH:[join(root,'_npx/1/node_modules/.bin'),bin].join(delimiter)}});
     assert.deepEqual(read(mac).mcpServers.godot,{command:join(bin,'npx'),args:['-y',spec],env:{GODOT_PATH:'C:/Godot/godot.exe',PATH:bin}});
