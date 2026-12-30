@@ -2,7 +2,9 @@
 # Suites that need the editor run locally, see CONTRIBUTING.md.
 name: test
 on:
+  # A tag is set on a commit that was tested in its branch.
   push:
+    branches: ['**']
   pull_request:
 permissions:
   contents: read
@@ -13,6 +15,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         node: [20, 24]
+        # GitHub often has no free macOS machine and then cancels the job.
+        exclude:
+          - os: macos-latest
+            node: 20
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
